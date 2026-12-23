@@ -1255,11 +1255,38 @@ class BuildPlannerPage(QtWidgets.QWidget):
                 sl.setRange(24, 99)
                 sl.setValue(24)
 
+                btn_dec = QtWidgets.QPushButton("−")
+                btn_dec.setFixedSize(22, 26)
+                btn_dec.setCursor(QtCore.Qt.PointingHandCursor)
+                btn_dec.setStyleSheet(
+                    "QPushButton { background: transparent; border: 1px solid #263044; color: #94a3b8; "
+                    "border-radius: 5px; font-size: 13px; font-weight: 700; padding: 0; }"
+                    "QPushButton:hover { background-color: #1e293b; border-color: #475569; color: #f8fafc; }"
+                )
+
                 sp = QtWidgets.QSpinBox()
                 sp.setRange(24, 99)
                 sp.setSpecialValueText("—")
                 sp.setValue(24)
-                sp.setFixedWidth(54)
+                sp.setButtonSymbols(QtWidgets.QAbstractSpinBox.NoButtons)
+                sp.setAlignment(QtCore.Qt.AlignCenter)
+                sp.setFixedSize(46, 26)
+                sp.setStyleSheet(
+                    "QSpinBox { background-color: #101520; border: 1px solid #303b52; border-radius: 6px; "
+                    "padding: 1px 4px; color: #f8fafc; font-size: 13px; font-weight: 700; }"
+                    "QSpinBox:focus { border-color: #3b82f6; background-color: #131b2b; }"
+                )
+
+                btn_inc = QtWidgets.QPushButton("+")
+                btn_inc.setFixedSize(22, 26)
+                btn_inc.setCursor(QtCore.Qt.PointingHandCursor)
+                btn_inc.setStyleSheet(
+                    "QPushButton { background: transparent; border: 1px solid #263044; color: #94a3b8; "
+                    "border-radius: 5px; font-size: 13px; font-weight: 700; padding: 0; }"
+                    "QPushButton:hover { background-color: #1e293b; border-color: #475569; color: #f8fafc; }"
+                )
+                btn_dec.clicked.connect(lambda _=False, s=sp: s.setValue(max(s.minimum(), s.value() - 1)))
+                btn_inc.clicked.connect(lambda _=False, s=sp: s.setValue(min(s.maximum(), s.value() + 1)))
 
                 cap_lbl = QtWidgets.QLabel("99")
                 cap_lbl.setFixedWidth(58)
@@ -1278,7 +1305,9 @@ class BuildPlannerPage(QtWidgets.QWidget):
                 row.addWidget(lbl)
                 row.addWidget(abtn)
                 row.addWidget(sl, 1)
+                row.addWidget(btn_dec)
                 row.addWidget(sp)
+                row.addWidget(btn_inc)
                 row.addWidget(cap_lbl)
                 cl.addLayout(row)
 

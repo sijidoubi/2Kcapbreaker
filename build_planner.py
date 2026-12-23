@@ -89,14 +89,13 @@ def _min_base_table_for_pt(eng, pt, req_arr, height_in, caps_vec):
         tgt = min(int(caps_vec[i]), int(req_arr[i]))
         tbl[i, 0] = tgt
         wn = float(w_vec[i]) / max(1e-6, w_max)
-        g0 = max(1.0, min(15.0, 16.0 * (1.0 - wn)))
         cap = int(caps_vec[i])
         for k in range(1, 6):
             best_b = tgt
             for b in range(25, tgt + 1):
                 cur = b
                 for _ in range(k):
-                    g = eng._gain_from_g0(cur, cap, g0)
+                    g = eng._gain_from_wn(cur, cap, wn)
                     if g <= 0:
                         break
                     cur += g

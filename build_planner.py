@@ -78,72 +78,251 @@ def can_use_spec(attr_idx, spec_discipline):
     return ATTR_CAT[ATTR_KEYS[attr_idx]] in (spec_discipline, "体格")
 
 
-def _min_base_for_target(eng, ref_vec, attr_idx, target_val, count, height_in, caps_vec):
-    """在当前构建原型参考向量 ref_vec 下，反推用 count 个破冒器至少达到 target_val 的最低基础值"""
-    if count <= 0:
-        return int(target_val)
-    cap = int(caps_vec[attr_idx])
-    target_val = min(cap, int(target_val))
-    v = ref_vec.copy()
-    for b in range(25, target_val + 1):
-        v[attr_idx] = b
-        g0 = eng._cap_breaker_g0(v, attr_idx, height_in)
-        cur = b
-        for _ in range(count):
-            g = eng._gain_from_g0(cur, cap, g0)
-            if g <= 0:
-                break
-            cur += g
-        if cur >= target_val:
-            return b
-    return target_val
-
-
-def _eval_base_with_breakers(eng, req_arr, reg_b, spec_b, height_in, caps_vec, ref=None, base_cache=None):
-    """给定必达目标数组 req_arr (-1=留空) 和破冒分配，算出满足全部联动底线的最低基础向量、最终向量与真实 OVR"""
-    if ref is None:
-        ref = np.where(req_arr > 0, req_arr, 25).astype(np.int32)
-        ref = eng.enforce_links_vec(ref, height_in, caps_vec)
-
-    raw = np.full(21, 25, dtype=np.int32)
+def _min_base_table_for_pt(eng, pt, req_arr, height_in, caps_vec):
+    """在指定获胜原型 pt 下，预计算全部 21 项属性吃 0..5 个破冒器所需的最低基础值 (21, 6)"""
+    w_vec = eng.ovr_weights[height_in][pt, :]
+    w_max = float(np.max(w_vec))
+    tbl = np.full((21, 6), 25, dtype=np.int32)
     for i in range(21):
-        if req_arr[i] > 0:
-            tot_b = int(reg_b[i] + spec_b[i])
-            if tot_b <= 0:
-                raw[i] = int(req_arr[i])
-            else:
-                ck = (i, int(req_arr[i]), tot_b)
-                if base_cache is not None and ck in base_cache:
-                    raw[i] = base_cache[ck]
-                else:
-                    bv = _min_base_for_target(eng, ref, i, int(req_arr[i]), tot_b, height_in, caps_vec)
-                    if base_cache is not None:
-                        base_cache[ck] = bv
-                    raw[i] = bv
+        if req_arr[i] <= 0:
+            continue
+        tgt = min(int(caps_vec[i]), int(req_arr[i]))
+        tbl[i, 0] = tgt
+        wn = float(w_vec[i]) / max(1e-6, w_max)
+        g0 = max(1.0, min(15.0, 16.0 * (1.0 - wn)))
+        cap = int(caps_vec[i])
+        for k in range(1, 6):
+            best_b = tgt
+            for b in range(25, tgt + 1):
+                cur = b
+                for _ in range(k):
+                    g = eng._gain_from_g0(cur, cap, g0)
+                    if g <= 0:
+                        break
+                    cur += g
+                if cur >= tgt:
+                    best_b = b
+                    break
+            tbl[i, k] = best_b
+    return tbl
+
+
+def _eval_with_tbl(eng, tbl, active, reg_b, spec_b, height_in, caps_vec):
+    """用预计算表 tbl 计算当前破冒分配的联动基础向量与真实 15 原型 OVR"""
+    raw = np.full(21, 25, dtype=np.int32)
+    tot_b = reg_b + spec_b
+    for i in active:
+        raw[i] = int(tbl[i, int(tot_b[i])])
     base = eng.enforce_links_vec(raw, height_in, caps_vec)
-    tot_b_vec = reg_b + spec_b
-    final = eng.apply_breakers_on_vec(base, tot_b_vec, height_in, caps_vec)
-    det, unc, pt = eng.calculate_ovr(base, height_in)
-    return base, final, det, unc, pt
+    det, unc, actual_pt = eng.calculate_ovr(base, height_in)
+    return base, det, unc, actual_pt
+
+
+def _ovrs_all15(eng, vec21, height_in):
+    r = np.asarray(vec21, dtype=np.int32)
+    s = eng.rating_scale[np.arange(21), r]
+    ws = eng.ovr_weights[height_in] * s
+    raw = np.sum(ws * r.astype(np.float32), axis=1, dtype=np.float32) / np.sum(ws, axis=1, dtype=np.float32)
+    in0, in1, out0, out1 = eng.ovr_lerp[height_in]
+    return out0 + ((raw - in0) / (in1 - in0)) * (out1 - out0)
+
+
+def _nudge_to_pt(eng, base, target_pt, height_in, caps_vec):
+    """当基础向量 OVR <= 99 但获胜原型尚未翻到 target_pt 时，用极少剩余 OVR 补强 target_pt 专属低权属性触发原型翻转"""
+    v = base.copy()
+    ov = _ovrs_all15(eng, v, height_in)
+    cur_pt = int(np.argmax(ov))
+    cur_max = float(ov[cur_pt])
+    if cur_pt == target_pt:
+        return v, cur_max, True
+    if cur_max > OVR_LIMIT or float(cur_max - ov[target_pt]) > 2.2:
+        return v, cur_max, False
+    w_t = eng.ovr_weights[height_in][target_pt]
+    for _ in range(36):
+        cur_pt = int(np.argmax(ov))
+        cur_max = float(ov[cur_pt])
+        if cur_pt == target_pt:
+            return v, cur_max, True
+        gap = float(cur_max - ov[target_pt])
+        w_r = eng.ovr_weights[height_in][cur_pt]
+        cands = [i for i in range(21) if v[i] < caps_vec[i] and w_t[i] > w_r[i]]
+        if not cands:
+            break
+        best = None
+        for i in cands:
+            nv = v.copy()
+            nv[i] += 1
+            nv = eng.enforce_links_vec(nv, height_in, caps_vec)
+            nov = _ovrs_all15(eng, nv, height_in)
+            nmax = float(np.max(nov))
+            if nmax > OVR_LIMIT:
+                continue
+            d_gap = gap - float(nmax - nov[target_pt])
+            if d_gap > 1e-5:
+                sc = d_gap / max(0.005, nmax - cur_max)
+                if best is None or sc > best[0]:
+                    best = (sc, nv, nov)
+        if best is None:
+            break
+        _, v, ov = best
+    return v, float(np.max(ov)), int(np.argmax(ov)) == target_pt
+
+
+def _targets_met_truly(eng, base, tot_b, active, req_arr, height_in, caps_vec):
+    """用 base 真实获胜原型的破冒跃升严格校验：所有必达目标是否全部达成"""
+    fin = eng.apply_breakers_on_vec(base, tot_b, height_in, caps_vec)
+    for i in active:
+        if int(fin[i]) < int(req_arr[i]):
+            return False, fin
+    return True, fin
+
+
+def _eval_feasible_for_pt(eng, target_pt, tbl, active, req_arr, reg_b, spec_b, height_in, caps_vec):
+    """评估破冒分配在 target_pt 下是否真正可行（若 OVR<=99 但差一点翻原型，自动尝试微补原型翻转）"""
+    base, _, unc, actual_pt = _eval_with_tbl(eng, tbl, active, reg_b, spec_b, height_in, caps_vec)
+    tot_b = reg_b + spec_b
+    if unc > OVR_LIMIT:
+        ok, fin = _targets_met_truly(eng, base, tot_b, active, req_arr, height_in, caps_vec)
+        return False, base, fin, unc
+    ok, fin = _targets_met_truly(eng, base, tot_b, active, req_arr, height_in, caps_vec)
+    if ok:
+        return True, base, fin, unc
+    if actual_pt != target_pt:
+        nv, nunc, flipped = _nudge_to_pt(eng, base, target_pt, height_in, caps_vec)
+        if flipped and nunc <= OVR_LIMIT:
+            ok2, fin2 = _targets_met_truly(eng, nv, tot_b, active, req_arr, height_in, caps_vec)
+            if ok2:
+                return True, nv, fin2, nunc
+    return False, base, fin, unc
+
+
+def _trim_and_swap_feasible(eng, target_pt, tbl, active, req_arr, reg_b, spec_b, height_in, caps_vec,
+                            search_mode, spec_discipline, max_reg, max_spec):
+    """在已可行解上反复做「回收多余破冒 + 1换1降OVR + 2换1减破冒」，压到全局极小破冒数"""
+    reg_b = reg_b.copy()
+    spec_b = spec_b.copy()
+    ok, base, fin, unc = _eval_feasible_for_pt(
+        eng, target_pt, tbl, active, req_arr, reg_b, spec_b, height_in, caps_vec
+    )
+    if not ok:
+        return reg_b, spec_b, base, fin, unc, False
+
+    def _do_trim(rb, sb, cur_u, cur_b, cur_f):
+        if search_mode != "min":
+            return rb, sb, cur_u, cur_b, cur_f
+        while True:
+            best_trim = None
+            for i in active:
+                for is_spec in (False, True):
+                    if (sb[i] if is_spec else rb[i]) <= 0:
+                        continue
+                    nr, ns = rb.copy(), sb.copy()
+                    if is_spec:
+                        ns[i] -= 1
+                    else:
+                        nr[i] -= 1
+                    tok, nb, tf, nu = _eval_feasible_for_pt(
+                        eng, target_pt, tbl, active, req_arr, nr, ns, height_in, caps_vec
+                    )
+                    if tok and (best_trim is None or nu < best_trim[0]):
+                        best_trim = (nu, nr, ns, nb, tf)
+            if best_trim is None:
+                break
+            cur_u, rb, sb, cur_b, cur_f = best_trim
+        return rb, sb, cur_u, cur_b, cur_f
+
+    reg_b, spec_b, unc, base, fin = _do_trim(reg_b, spec_b, unc, base, fin)
+
+    # 1 换 1 降 OVR + 2 换 1 直接减破冒数
+    for _ in range(12):
+        improved = False
+        # 优先尝试 2 换 1（仅最少破冒模式：从 d 拆 2 个、给 r 加 1 个，净省 1 个破冒）
+        if search_mode == "min":
+            best_2to1 = None
+            donors2 = [i for i in active if reg_b[i] >= 2]
+            receivers = [i for i in active if reg_b[i] + spec_b[i] < 5]
+            for d in donors2:
+                for r in receivers:
+                    if r == d:
+                        continue
+                    nr, ns = reg_b.copy(), spec_b.copy()
+                    nr[d] -= 2
+                    nr[r] += 1
+                    tok, nb, tf, nu = _eval_feasible_for_pt(
+                        eng, target_pt, tbl, active, req_arr, nr, ns, height_in, caps_vec
+                    )
+                    if tok and (best_2to1 is None or nu < best_2to1[0]):
+                        best_2to1 = (nu, nr, ns, nb, tf)
+            if best_2to1 is not None:
+                unc, reg_b, spec_b, base, fin = best_2to1
+                reg_b, spec_b, unc, base, fin = _do_trim(reg_b, spec_b, unc, base, fin)
+                improved = True
+                continue
+
+        # 1 换 1 交换降 OVR
+        best_swap = None
+        donors = [i for i in active if reg_b[i] + spec_b[i] > 0]
+        receivers = [i for i in active if reg_b[i] + spec_b[i] < 5]
+        for d in donors:
+            d_spec = (reg_b[d] == 0)
+            for r in receivers:
+                if r == d:
+                    continue
+                if d_spec and not can_use_spec(r, spec_discipline):
+                    continue
+                nr, ns = reg_b.copy(), spec_b.copy()
+                if d_spec:
+                    ns[d] -= 1
+                    ns[r] += 1
+                else:
+                    nr[d] -= 1
+                    nr[r] += 1
+                tok, nb, tf, nu = _eval_feasible_for_pt(
+                    eng, target_pt, tbl, active, req_arr, nr, ns, height_in, caps_vec
+                )
+                if tok and nu < unc - 1e-4 and (best_swap is None or nu < best_swap[0]):
+                    best_swap = (nu, nr, ns, nb, tf)
+        if best_swap is not None:
+            unc, reg_b, spec_b, base, fin = best_swap
+            reg_b, spec_b, unc, base, fin = _do_trim(reg_b, spec_b, unc, base, fin)
+            improved = True
+        if not improved:
+            break
+
+    return reg_b, spec_b, base, fin, unc, True
+
+
+def _distinct_pt_tables(eng, req_arr, height_in, caps_vec):
+    """枚举全部 15 原型并去重，返回 [(pt, tbl), ...]"""
+    out = []
+    seen = set()
+    ref0 = np.where(req_arr > 0, req_arr, 25).astype(np.int32)
+    ref0 = eng.enforce_links_vec(ref0, height_in, caps_vec)
+    _, _, pt0 = eng.calculate_ovr(ref0, height_in)
+    order = [pt0] + [p for p in range(15) if p != pt0]
+    for pt in order:
+        tbl = _min_base_table_for_pt(eng, pt, req_arr, height_in, caps_vec)
+        sig = tbl.tobytes()
+        if sig not in seen:
+            seen.add(sig)
+            out.append((pt, tbl))
+    return out
 
 
 def _allocate_breakers_coupled(eng, req_arr, height_in, caps_vec,
                                search_mode, max_reg, spec_discipline, max_spec):
-    """Phase 1：在真实 15 原型 OVR 与真实分身高联动约束下分配破冒器"""
-    reg_b = np.zeros(21, dtype=np.int32)
-    spec_b = np.zeros(21, dtype=np.int32)
-    rem_reg = 28 if search_mode == "min" else max(0, int(max_reg))
-    rem_spec = max(0, int(max_spec)) if spec_discipline != "未选择" else 0
-    ref = np.where(req_arr > 0, req_arr, 25).astype(np.int32)
-    ref = eng.enforce_links_vec(ref, height_in, caps_vec)
-    base_cache = {}
-
-    base, final, det, unc, pt = _eval_base_with_breakers(
-        eng, req_arr, reg_b, spec_b, height_in, caps_vec, ref=ref, base_cache=base_cache
-    )
+    """Phase 1（快速模式）：跨全部 15 原型搜索（支持原型翻转触发高破冒跃升）+ 1换1精修与多余破冒回收"""
+    rem_reg_max = 28 if search_mode == "min" else max(0, int(max_reg))
+    rem_spec_max = max(0, int(max_spec)) if spec_discipline != "未选择" else 0
     active = [i for i in range(21) if req_arr[i] > 25]
-    if not active:
-        return reg_b, spec_b, base, final, unc
+
+    reg0 = np.zeros(21, dtype=np.int32)
+    spec0 = np.zeros(21, dtype=np.int32)
+    raw0 = np.where(req_arr > 0, req_arr, 25).astype(np.int32)
+    base0 = eng.enforce_links_vec(raw0, height_in, caps_vec)
+    _, unc0, _ = eng.calculate_ovr(base0, height_in)
+    if not active or (search_mode == "min" and unc0 <= OVR_LIMIT) or (rem_reg_max + rem_spec_max <= 0):
+        return reg0, spec0, base0, base0.copy(), unc0
 
     # 找出当前身高下有目标的联动对
     coupled_pairs = []
@@ -155,96 +334,115 @@ def _allocate_breakers_coupled(eng, req_arr, height_in, caps_vec,
                 seen_p.add(pair)
                 coupled_pairs.append(pair)
 
-    while True:
-        if search_mode == "min" and unc <= OVR_LIMIT:
-            break
-        if rem_reg <= 0 and rem_spec <= 0:
-            break
+    best_feasible = None  # (rank_key, reg_b, spec_b, base, final, unc)
+    best_infeasible = (unc0, reg0, spec0, base0, base0.copy())
 
-        best = None
-        best_score = 0.0
+    for pt, tbl in _distinct_pt_tables(eng, req_arr, height_in, caps_vec):
+        reg_b = np.zeros(21, dtype=np.int32)
+        spec_b = np.zeros(21, dtype=np.int32)
+        rem_reg = rem_reg_max
+        rem_spec = rem_spec_max
+        base, _, unc, _ = _eval_with_tbl(eng, tbl, active, reg_b, spec_b, height_in, caps_vec)
 
-        # 1) 单项加 1 个破冒
-        for i in active:
-            if reg_b[i] + spec_b[i] >= 5:
-                continue
-            use_spec = rem_spec > 0 and can_use_spec(i, spec_discipline)
-            if not use_spec and rem_reg <= 0:
-                continue
-            nr, ns = reg_b.copy(), spec_b.copy()
-            if use_spec:
-                ns[i] += 1
-            else:
-                nr[i] += 1
-            _, _, _, n_unc, _ = _eval_base_with_breakers(
-                eng, req_arr, nr, ns, height_in, caps_vec, ref=ref, base_cache=base_cache
-            )
-            saved = unc - n_unc
-            score = saved * (1.15 if use_spec else 1.0)
-            if score > best_score + 1e-4:
-                best_score = score
-                best = (nr, ns, 0 if use_spec else 1, 1 if use_spec else 0, n_unc)
-
-        # 2) 成对联动项各加 1 个破冒（解开双向互锁；若单加 1 个已能压进 99 线则不再成对过冲）
-        single_solved = (best is not None and best[4] <= OVR_LIMIT)
-        for i1, i2 in ([] if single_solved else coupled_pairs):
-            if reg_b[i1] + spec_b[i1] >= 5 or reg_b[i2] + spec_b[i2] >= 5:
-                continue
-            nr, ns = reg_b.copy(), spec_b.copy()
-            dr = ds = 0
-            ok = True
-            for idx in (i1, i2):
-                if rem_spec - ds > 0 and can_use_spec(idx, spec_discipline):
-                    ns[idx] += 1
-                    ds += 1
-                elif rem_reg - dr > 0:
-                    nr[idx] += 1
-                    dr += 1
-                else:
-                    ok = False
-                    break
-            if not ok:
-                continue
-            _, _, _, n_unc, _ = _eval_base_with_breakers(
-                eng, req_arr, nr, ns, height_in, caps_vec, ref=ref, base_cache=base_cache
-            )
-            saved_per = (unc - n_unc) / 2.0
-            if saved_per > best_score + 1e-4:
-                best_score = saved_per
-                best = (nr, ns, dr, ds, n_unc)
-
-        if best is None:
-            break
-        reg_b, spec_b, dr, ds, unc = best
-        rem_reg -= dr
-        rem_spec -= ds
-
-    # 最少破冒模式下：回收任何多余的破冒器（挑删完后剩余 OVR 最低、留白最多的那一个）
-    if search_mode == "min" and unc <= OVR_LIMIT:
         while True:
-            best_trim = None
-            for i in active:
-                for is_spec in (False, True):
-                    if (spec_b[i] if is_spec else reg_b[i]) <= 0:
-                        continue
-                    nr, ns = reg_b.copy(), spec_b.copy()
-                    if is_spec:
-                        ns[i] -= 1
-                    else:
-                        nr[i] -= 1
-                    _, _, _, t_unc, _ = _eval_base_with_breakers(
-                        eng, req_arr, nr, ns, height_in, caps_vec, ref=ref, base_cache=base_cache
-                    )
-                    if t_unc <= OVR_LIMIT:
-                        if best_trim is None or t_unc < best_trim[0]:
-                            best_trim = (t_unc, nr, ns)
-            if best_trim is None:
+            if search_mode == "min" and unc <= OVR_LIMIT:
+                ok_f, _, _, _ = _eval_feasible_for_pt(
+                    eng, pt, tbl, active, req_arr, reg_b, spec_b, height_in, caps_vec
+                )
+                if ok_f:
+                    break
+            if rem_reg <= 0 and rem_spec <= 0:
                 break
-            unc, reg_b, spec_b = best_trim
 
-    base, final, det, unc, pt = _eval_base_with_breakers(
-        eng, req_arr, reg_b, spec_b, height_in, caps_vec, ref=ref, base_cache=base_cache
-    )
+            best = None
+            best_score = 0.0
+
+            # 1) 单项加 1 个破冒，或整项打满到 5 个（用于一次跨越原型翻转门槛，如三分 80→56）
+            for i in active:
+                cur_cnt = int(reg_b[i] + spec_b[i])
+                if cur_cnt >= 5:
+                    continue
+                can_sp = can_use_spec(i, spec_discipline)
+                max_add = min(5 - cur_cnt, (rem_spec if can_sp else 0) + rem_reg)
+                if max_add <= 0:
+                    continue
+                dks = (1,) if max_add == 1 else (1, max_add)
+                for dk in dks:
+                    nr, ns = reg_b.copy(), spec_b.copy()
+                    ds = min(dk, rem_spec) if can_sp else 0
+                    dr = dk - ds
+                    if dr > rem_reg:
+                        continue
+                    ns[i] += ds
+                    nr[i] += dr
+                    nb, _, n_unc, _ = _eval_with_tbl(eng, tbl, active, nr, ns, height_in, caps_vec)
+                    saved = unc - n_unc
+                    if saved <= 1e-5:
+                        continue
+                    score = (saved / dk) * (1.12 if ds > 0 else 1.0)
+                    # 单步就能直接达标时优先，防止整项跳步过冲
+                    if dk == 1 and search_mode == "min" and n_unc <= OVR_LIMIT:
+                        ok_s, _ = _targets_met_truly(eng, nb, nr + ns, active, req_arr, height_in, caps_vec)
+                        if ok_s:
+                            score += 50.0
+                    if score > best_score + 1e-5:
+                        best_score = score
+                        best = (nr, ns, dr, ds, nb, n_unc)
+
+            # 2) 成对联动项各加 1 个破冒（解开双向互锁）
+            single_solved = (best is not None and search_mode == "min" and best[5] <= OVR_LIMIT)
+            for i1, i2 in ([] if single_solved else coupled_pairs):
+                if reg_b[i1] + spec_b[i1] >= 5 or reg_b[i2] + spec_b[i2] >= 5:
+                    continue
+                nr, ns = reg_b.copy(), spec_b.copy()
+                dr = ds = 0
+                ok = True
+                for idx in (i1, i2):
+                    if rem_spec - ds > 0 and can_use_spec(idx, spec_discipline):
+                        ns[idx] += 1
+                        ds += 1
+                    elif rem_reg - dr > 0:
+                        nr[idx] += 1
+                        dr += 1
+                    else:
+                        ok = False
+                        break
+                if not ok:
+                    continue
+                nb, _, n_unc, _ = _eval_with_tbl(eng, tbl, active, nr, ns, height_in, caps_vec)
+                saved_per = (unc - n_unc) / 2.0
+                if saved_per > best_score + 1e-5:
+                    best_score = saved_per
+                    best = (nr, ns, dr, ds, nb, n_unc)
+
+            if best is None:
+                break
+            reg_b, spec_b, dr, ds, base, unc = best
+            rem_reg -= dr
+            rem_spec -= ds
+
+        ok_f, base_f, fin, unc_f = _eval_feasible_for_pt(
+            eng, pt, tbl, active, req_arr, reg_b, spec_b, height_in, caps_vec
+        )
+        if ok_f and unc_f <= OVR_LIMIT:
+            reg_b, spec_b, base, fin, unc, ok_t = _trim_and_swap_feasible(
+                eng, pt, tbl, active, req_arr, reg_b, spec_b, height_in, caps_vec,
+                search_mode, spec_discipline, rem_reg_max, rem_spec_max,
+            )
+            if ok_t:
+                used_tot = int(np.sum(reg_b) + np.sum(spec_b))
+                rk = (used_tot, unc) if search_mode == "min" else (unc, used_tot)
+                if best_feasible is None or rk < best_feasible[0]:
+                    best_feasible = (rk, reg_b, spec_b, base, fin, unc)
+        elif unc_f < best_infeasible[0]:
+            ok_raw, _ = _targets_met_truly(eng, base_f, reg_b + spec_b, active, req_arr, height_in, caps_vec)
+            if ok_raw:
+                best_infeasible = (unc_f, reg_b.copy(), spec_b.copy(), base_f.copy(), fin.copy())
+
+    if best_feasible is not None:
+        _, reg_b, spec_b, base, final, unc = best_feasible
+        return reg_b, spec_b, base, final, unc
+    unc, reg_b, spec_b, base, final = best_infeasible
     return reg_b, spec_b, base, final, unc
 
 
@@ -263,67 +461,89 @@ def _badge_thresholds_for_height(eng, height_in):
 
 def _allocate_breakers_beam(eng, req_arr, height_in, caps_vec,
                             search_mode, max_reg, spec_discipline, max_spec, beam_width=10):
-    """深度模式 Phase 1：束搜索 (Beam Search)，每层保留 OVR 最低的 beam_width 条不同路径以跳出局部最优"""
+    """深度模式 Phase 1：先跨 15 原型找极优底子，再对最优原型跑束搜索 + 1换1精修"""
+    # 先用跨 15 原型搜索拿到全局可行解与最具潜力的原型
+    f_reg, f_spec, f_base, f_fin, f_unc = _allocate_breakers_coupled(
+        eng, req_arr, height_in, caps_vec, search_mode, max_reg, spec_discipline, max_spec
+    )
     rem_reg_max = 28 if search_mode == "min" else max(0, int(max_reg))
     rem_spec_max = max(0, int(max_spec)) if spec_discipline != "未选择" else 0
     total_cap = rem_reg_max + rem_spec_max
-    ref = np.where(req_arr > 0, req_arr, 25).astype(np.int32)
-    ref = eng.enforce_links_vec(ref, height_in, caps_vec)
-    base_cache = {}
     active = [i for i in range(21) if req_arr[i] > 25]
+    if not active or total_cap <= 0:
+        return f_reg, f_spec, f_base, f_fin, f_unc
+
+    best_feasible = None
+    ok_f, _ = _targets_met_truly(eng, f_base, f_reg + f_spec, active, req_arr, height_in, caps_vec)
+    if ok_f and f_unc <= OVR_LIMIT:
+        u0 = int(np.sum(f_reg) + np.sum(f_spec))
+        rk0 = (u0, f_unc) if search_mode == "min" else (f_unc, u0)
+        best_feasible = (rk0, f_reg, f_spec, f_base, f_fin, f_unc)
+
+    # 挑出最有潜力的前 3 个原型表（含 f_base 所在原型）分别跑束搜索
+    _, _, f_pt = eng.calculate_ovr(f_base, height_in)
+    pt_tables = _distinct_pt_tables(eng, req_arr, height_in, caps_vec)
+    cand_pts = [x for x in pt_tables if x[0] == f_pt] + [x for x in pt_tables if x[0] != f_pt]
+    cand_pts = cand_pts[:3]
 
     reg0 = np.zeros(21, dtype=np.int32)
     spec0 = np.zeros(21, dtype=np.int32)
-    base0, final0, _, unc0, _ = _eval_base_with_breakers(
-        eng, req_arr, reg0, spec0, height_in, caps_vec, ref=ref, base_cache=base_cache
-    )
-    if not active or (search_mode == "min" and unc0 <= OVR_LIMIT) or total_cap <= 0:
-        return reg0, spec0, base0, final0, unc0
+    for pt, tbl in cand_pts:
+        base0, _, unc0, _ = _eval_with_tbl(eng, tbl, active, reg0, spec0, height_in, caps_vec)
+        beam = [(unc0, reg0, spec0)]
+        best_pt_feas = None
+        for _step in range(total_cap):
+            next_cands = []
+            seen = set()
+            for cur_unc, rb, sb in beam:
+                used_r = int(np.sum(rb))
+                used_s = int(np.sum(sb))
+                for i in active:
+                    if rb[i] + sb[i] >= 5:
+                        continue
+                    use_spec = (used_s < rem_spec_max) and can_use_spec(i, spec_discipline)
+                    if not use_spec and used_r >= rem_reg_max:
+                        continue
+                    nr, ns = rb.copy(), sb.copy()
+                    if use_spec:
+                        ns[i] += 1
+                    else:
+                        nr[i] += 1
+                    sig = (tuple(nr.tolist()), tuple(ns.tolist()))
+                    if sig in seen:
+                        continue
+                    seen.add(sig)
+                    nb, _, n_unc, _ = _eval_with_tbl(eng, tbl, active, nr, ns, height_in, caps_vec)
+                    if n_unc < cur_unc - 1e-5:
+                        next_cands.append((n_unc, nr, ns, nb))
+            if not next_cands:
+                break
+            next_cands.sort(key=lambda x: x[0])
+            beam = [(x[0], x[1], x[2]) for x in next_cands[:beam_width]]
+            for nu, nr, ns, _nb in next_cands[:beam_width]:
+                if nu <= OVR_LIMIT:
+                    ok_c, nb_f, fc, nu_f = _eval_feasible_for_pt(
+                        eng, pt, tbl, active, req_arr, nr, ns, height_in, caps_vec
+                    )
+                    if ok_c:
+                        nr, ns, nb_f, fc, nu_f, ok_t = _trim_and_swap_feasible(
+                            eng, pt, tbl, active, req_arr, nr, ns, height_in, caps_vec,
+                            search_mode, spec_discipline, rem_reg_max, rem_spec_max,
+                        )
+                        if ok_t:
+                            uc = int(np.sum(nr) + np.sum(ns))
+                            rk = (uc, nu_f) if search_mode == "min" else (nu_f, uc)
+                            if best_pt_feas is None or rk < best_pt_feas[0]:
+                                best_pt_feas = (rk, nr, ns, nb_f, fc, nu_f)
+            if search_mode == "min" and best_pt_feas is not None:
+                break
+        if best_pt_feas is not None and (best_feasible is None or best_pt_feas[0] < best_feasible[0]):
+            best_feasible = best_pt_feas
 
-    # beam 元素：(unc, reg_b, spec_b)
-    beam = [(unc0, reg0, spec0)]
-    best_overall = (unc0, reg0, spec0)
-
-    for _step in range(total_cap):
-        next_cands = []
-        seen = set()
-        for cur_unc, rb, sb in beam:
-            used_r = int(np.sum(rb))
-            used_s = int(np.sum(sb))
-            for i in active:
-                if rb[i] + sb[i] >= 5:
-                    continue
-                use_spec = (used_s < rem_spec_max) and can_use_spec(i, spec_discipline)
-                if not use_spec and used_r >= rem_reg_max:
-                    continue
-                nr, ns = rb.copy(), sb.copy()
-                if use_spec:
-                    ns[i] += 1
-                else:
-                    nr[i] += 1
-                sig = (tuple(nr.tolist()), tuple(ns.tolist()))
-                if sig in seen:
-                    continue
-                seen.add(sig)
-                _, _, _, n_unc, _ = _eval_base_with_breakers(
-                    eng, req_arr, nr, ns, height_in, caps_vec, ref=ref, base_cache=base_cache
-                )
-                if n_unc < cur_unc - 1e-5:
-                    next_cands.append((n_unc, nr, ns))
-        if not next_cands:
-            break
-        next_cands.sort(key=lambda x: x[0])
-        beam = next_cands[:beam_width]
-        if beam[0][0] < best_overall[0]:
-            best_overall = beam[0]
-        if search_mode == "min" and beam[0][0] <= OVR_LIMIT:
-            break
-
-    _, rb_best, sb_best = best_overall
-    base, final, _, unc, _ = _eval_base_with_breakers(
-        eng, req_arr, rb_best, sb_best, height_in, caps_vec, ref=ref, base_cache=base_cache
-    )
-    return rb_best, sb_best, base, final, unc
+    if best_feasible is not None:
+        _, rb_best, sb_best, base, final, unc = best_feasible
+        return rb_best, sb_best, base, final, unc
+    return f_reg, f_spec, f_base, f_fin, f_unc
 
 
 def _local_swap_refine(eng, base, reg_b, spec_b, caps_vec, req_arr, height_in, w_arr, badge_th, pref_mult):
@@ -372,11 +592,14 @@ def _local_swap_refine(eng, base, reg_b, spec_b, caps_vec, req_arr, height_in, w
 def _spend_leftover_2k27(eng, base_in, reg_b_in, spec_b_in, caps_vec, req_arr,
                          height_in, dir_weights, badge_pref,
                          rem_reg_extra=0, rem_spec_extra=0, spec_discipline="未选择", deep=False):
-    """Phase 2：利用批量向量化真实 15 原型 OVR，把剩余 99 OVR 空间按强化方向花到 98.9999 极限"""
+    """Phase 2：利用批量向量化真实 15 原型 OVR，把剩余 99 OVR 空间按强化方向花到 98.9999 极限（同时守住破冒达标不回退）"""
     base = base_in.copy()
     reg_b = reg_b_in.copy()
     spec_b = spec_b_in.copy()
-    _, cur_ovr, _ = eng.calculate_ovr(base, height_in)
+    tot_b = reg_b + spec_b
+    has_breakers = bool(np.any(tot_b > 0))
+    active = [i for i in range(21) if req_arr[i] > 25]
+    _, cur_ovr, cur_pt = eng.calculate_ovr(base, height_in)
     badge_th = _badge_thresholds_for_height(eng, height_in)
     pref_mult = {"off": 0.0, "normal": 1.3, "strong": 3.0}.get(badge_pref, 1.0)
     w_arr = np.array([dir_weights.get(ATTR_KEYS[i], 0.30) * (1.45 if req_arr[i] > 0 else 1.0) for i in range(21)])
@@ -418,16 +641,25 @@ def _spend_leftover_2k27(eng, base_in, reg_b_in, spec_b_in, caps_vec, req_arr,
             # 关键：当 d_ovr 极小时（非获胜原型的“免费属性点”），避免无限刷无关项，给分母设下限 0.015
             ratio = val / max(0.015, d_ovr)
             if ratio > best_ratio:
+                # 防止补散点意外把获胜原型翻回低破冒原型，导致已达标目标回退
+                if has_breakers:
+                    _, _, cand_pt = eng.calculate_ovr(cand_vec, height_in)
+                    if cand_pt != cur_pt:
+                        ok_keep, _ = _targets_met_truly(eng, cand_vec, tot_b, active, req_arr, height_in, caps_vec)
+                        if not ok_keep:
+                            continue
                 best_ratio = ratio
                 best_pos = idx_in_batch
 
         if best_pos < 0:
             break
         base = mat[best_pos]
-        cur_ovr = float(ovrs[best_pos])
+        _, cur_ovr, cur_pt = eng.calculate_ovr(base, height_in)
 
     if deep:
-        base = _local_swap_refine(eng, base, reg_b, spec_b, caps_vec, req_arr, height_in, w_arr, badge_th, pref_mult)
+        cand_base = _local_swap_refine(eng, base, reg_b, spec_b, caps_vec, req_arr, height_in, w_arr, badge_th, pref_mult)
+        if not has_breakers or _targets_met_truly(eng, cand_base, tot_b, active, req_arr, height_in, caps_vec)[0]:
+            base = cand_base
 
     # 固定破冒模式下，把剩余未用的破冒器按该方向加在收益最高的未满属性上
     final = eng.apply_breakers_on_vec(base, reg_b + spec_b, height_in, caps_vec)
@@ -494,7 +726,7 @@ def _build_plan_card(eng, base, final, reg_b, spec_b, caps_vec, req_arr, pos,
     for i in range(21):
         k = ATTR_KEYS[i]
         tot_b = int(reg_b[i] + spec_b[i])
-        prev5 = eng.preview_5_breakers(final, i, height_in, caps_vec)
+        prev5 = eng.preview_5_breakers(base, i, height_in, caps_vec)
         rows.append({
             "key": k,
             "category": ATTR_CAT[k],

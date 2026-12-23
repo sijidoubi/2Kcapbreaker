@@ -64,6 +64,7 @@ try:
         (80, 185, 80, {2: 88, 12: 87, 13: 84, 14: 75}),
         (80, 275, 80, {2: 88, 12: 90, 14: 75}),
         (81, 185, 81, {2: 87, 12: 87, 14: 81}),
+        (81, 188, 87, {0: 99, 1: 99, 2: 99, 3: 99, 4: 98, 5: 83, 6: 80, 7: 95, 8: 99, 9: 80, 10: 75, 11: 89, 12: 91, 13: 90, 14: 99, 15: 84, 16: 87, 17: 85, 18: 85, 19: 72, 20: 95}),
         (82, 200, 82, {2: 85, 12: 84, 14: 88}),
         (82, 240, 85, {0: 99, 1: 96, 2: 91, 5: 88}),
         (85, 220, 85, {0: 92, 1: 80, 2: 77, 5: 93}),
@@ -140,6 +141,21 @@ try:
     dt2 = time.perf_counter() - t2
     check(len(plans_deep) >= 5 and plans_deep[0]["status"] == "ok",
           f"深度束搜索+2专长破冒生成 {len(plans_deep)} 套方案（耗时 {dt2:.2f}s，首方案 {plans_deep[0]['used_reg']}普+{plans_deep[0]['used_spec']}专，{plans_deep[0]['unlocked_badges_count']}徽章，{plans_deep[0]['tokens_total']}代币）")
+
+    # 4b) 6'9" 原型翻转破冒专项回归（对标网站 21 破冒：三分 56->80 + 抢断 80->90）
+    t_flip = {
+        "driving_dunk": 99, "three_point": 80, "pass_accuracy": 80, "ball_handle": 72, "speed_with_ball": 75,
+        "interior_defense": 84, "perimeter_defense": 85, "steal": 90, "block": 99,
+        "offensive_rebound": 80, "speed": 85, "agility": 85, "vertical": 90,
+    }
+    plans_flip = solve_multi_plans(
+        t_flip, pos="SF", height_in=81, weight_lb=188, wingspan_in=87,
+        search_mode="min", max_reg_breakers=28, depth="fast", engine=eng,
+    )
+    pf0 = plans_flip[0]
+    all_met = all(pf0["final_attrs"][k] >= v for k, v in t_flip.items())
+    check(pf0["status"] == "ok" and all_met and pf0["used_total"] <= 21,
+          f"6'9\" 原型翻转破冒达标：{pf0['used_total']} 破冒（OVR={pf0['ovr']:.4f}，三分 {pf0['base_attrs']['three_point']}→{pf0['final_attrs']['three_point']}）")
 
     # 5) Qt 全 10 页离屏渲染与检索
     import core  # noqa: E402

@@ -170,6 +170,22 @@ try:
     check(pf0["status"] == "ok" and all_met and pf0["used_total"] <= 21,
           f"6'9\" 原型翻转破冒达标：{pf0['used_total']} 破冒（OVR={pf0['ovr']:.4f}，三分 {pf0['base_attrs']['three_point']}→{pf0['final_attrs']['three_point']}）")
 
+    # 4c) 专长破冒强制优先使用回归（选 2 个防守专长，必须用满 2 个专长破冒并减少普通破冒数）
+    t_pf_spec = {
+        "standing_dunk": 90, "three_point": 80, "pass_accuracy": 99,
+        "interior_defense": 77, "block": 93, "offensive_rebound": 99, "defensive_rebound": 99,
+        "speed": 70, "agility": 60, "strength": 96, "vertical": 83,
+    }
+    ps_def = solve_multi_plans(
+        t_pf_spec, pos="PF", height_in=83, weight_lb=257, wingspan_in=89,
+        search_mode="min", max_reg_breakers=28, spec_discipline="防守", max_spec_breakers=2,
+        depth="fast", engine=eng,
+    )
+    pd0 = ps_def[0]
+    spec_used_attrs = {r["name"]: r["spec_b"] for r in pd0["rows"] if r["spec_b"] > 0}
+    check(pd0["status"] == "ok" and pd0["used_spec"] == 2 and pd0["used_reg"] <= 21,
+          f"防守专长 2 个必用满且省普通破冒：{pd0['used_reg']}普+{pd0['used_spec']}专（专长落点 {spec_used_attrs}）")
+
     # 5) Qt 全 10 页离屏渲染与检索
     import core  # noqa: E402
     import gui_app  # noqa: E402

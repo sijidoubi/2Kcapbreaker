@@ -209,22 +209,19 @@ def _trim_and_swap_feasible(eng, target_pt, tbl, active, req_arr, reg_b, spec_b,
     def _do_trim(rb, sb, cur_u, cur_b, cur_f):
         if search_mode != "min":
             return rb, sb, cur_u, cur_b, cur_f
+        # 只回收普通破冒器 reg_b，保留用户选定的免费专长破冒器 spec_b
         while True:
             best_trim = None
             for i in active:
-                for is_spec in (False, True):
-                    if (sb[i] if is_spec else rb[i]) <= 0:
-                        continue
-                    nr, ns = rb.copy(), sb.copy()
-                    if is_spec:
-                        ns[i] -= 1
-                    else:
-                        nr[i] -= 1
-                    tok, nb, tf, nu = _eval_feasible_for_pt(
-                        eng, target_pt, tbl, active, req_arr, nr, ns, height_in, caps_vec
-                    )
-                    if tok and (best_trim is None or nu < best_trim[0]):
-                        best_trim = (nu, nr, ns, nb, tf)
+                if rb[i] <= 0:
+                    continue
+                nr = rb.copy()
+                nr[i] -= 1
+                tok, nb, tf, nu = _eval_feasible_for_pt(
+                    eng, target_pt, tbl, active, req_arr, nr, sb, height_in, caps_vec
+                )
+                if tok and (best_trim is None or nu < best_trim[0]):
+                    best_trim = (nu, nr, sb, nb, tf)
             if best_trim is None:
                 break
             cur_u, rb, sb, cur_b, cur_f = best_trim
@@ -344,7 +341,12 @@ def _allocate_breakers_coupled(eng, req_arr, height_in, caps_vec,
         base, _, unc, _ = _eval_with_tbl(eng, tbl, active, reg_b, spec_b, height_in, caps_vec)
 
         while True:
-            if search_mode == "min" and unc <= OVR_LIMIT:
+            # 若用户选了专长破冒且存在可受益的专长属性，先用满免费专长破冒再动普通破冒，确保真正省普通破冒
+            spec_elig_active = [
+                i for i in active
+                if rem_spec > 0 and can_use_spec(i, spec_discipline) and (reg_b[i] + spec_b[i] < 5)
+            ]
+            if search_mode == "min" and unc <= OVR_LIMIT and not spec_elig_active:
                 ok_f, _, _, _ = _eval_feasible_for_pt(
                     eng, pt, tbl, active, req_arr, reg_b, spec_b, height_in, caps_vec
                 )
@@ -356,29 +358,42 @@ def _allocate_breakers_coupled(eng, req_arr, height_in, caps_vec,
             best = None
             best_score = 0.0
 
-            # 1) 单项加 1 个破冒，或整项打满到 5 个（用于一次跨越原型翻转门槛，如三分 80→56）
+            # 0) 优先阶段：尚有免费专长破冒时，优先投到专长学科/体格中省 OVR 最高的必达属性
+            if spec_elig_active:
+                for i in spec_elig_active:
+                    nr, ns = reg_b.copy(), spec_b.copy()
+                    ns[i] += 1
+                    nb, _, n_unc, _ = _eval_with_tbl(eng, tbl, active, nr, ns, height_in, caps_vec)
+                    saved = max(0.0, unc - n_unc)
+                    # 本专长学科略优先于体格，保证选“防守”时优先落到防守属性
+                    cat_bonus = 1.08 if ATTR_CAT[ATTR_KEYS[i]] == spec_discipline else 1.0
+                    score = (saved + 0.01) * cat_bonus
+                    if score > best_score:
+                        best_score = score
+                        best = (nr, ns, 0, 1, nb, n_unc)
+                if best is not None:
+                    reg_b, spec_b, dr, ds, base, unc = best
+                    rem_reg -= dr
+                    rem_spec -= ds
+                    continue
+
+            # 1) 单项加 1 个普通破冒，或整项打满到 5 个（用于一次跨越原型翻转门槛，如三分 80→56）
             for i in active:
                 cur_cnt = int(reg_b[i] + spec_b[i])
                 if cur_cnt >= 5:
                     continue
-                can_sp = can_use_spec(i, spec_discipline)
-                max_add = min(5 - cur_cnt, (rem_spec if can_sp else 0) + rem_reg)
+                max_add = min(5 - cur_cnt, rem_reg)
                 if max_add <= 0:
                     continue
                 dks = (1,) if max_add == 1 else (1, max_add)
                 for dk in dks:
                     nr, ns = reg_b.copy(), spec_b.copy()
-                    ds = min(dk, rem_spec) if can_sp else 0
-                    dr = dk - ds
-                    if dr > rem_reg:
-                        continue
-                    ns[i] += ds
-                    nr[i] += dr
+                    nr[i] += dk
                     nb, _, n_unc, _ = _eval_with_tbl(eng, tbl, active, nr, ns, height_in, caps_vec)
                     saved = unc - n_unc
                     if saved <= 1e-5:
                         continue
-                    score = (saved / dk) * (1.12 if ds > 0 else 1.0)
+                    score = saved / dk
                     # 单步就能直接达标时优先，防止整项跳步过冲
                     if dk == 1 and search_mode == "min" and n_unc <= OVR_LIMIT:
                         ok_s, _ = _targets_met_truly(eng, nb, nr + ns, active, req_arr, height_in, caps_vec)
@@ -386,7 +401,7 @@ def _allocate_breakers_coupled(eng, req_arr, height_in, caps_vec,
                             score += 50.0
                     if score > best_score + 1e-5:
                         best_score = score
-                        best = (nr, ns, dr, ds, nb, n_unc)
+                        best = (nr, ns, dk, 0, nb, n_unc)
 
             # 2) 成对联动项各加 1 个破冒（解开双向互锁）
             single_solved = (best is not None and search_mode == "min" and best[5] <= OVR_LIMIT)
@@ -429,8 +444,10 @@ def _allocate_breakers_coupled(eng, req_arr, height_in, caps_vec,
                 search_mode, spec_discipline, rem_reg_max, rem_spec_max,
             )
             if ok_t:
-                used_tot = int(np.sum(reg_b) + np.sum(spec_b))
-                rk = (used_tot, unc) if search_mode == "min" else (unc, used_tot)
+                used_reg = int(np.sum(reg_b))
+                used_spec = int(np.sum(spec_b))
+                # 最少破冒模式严格以「普通破冒器最少」为第一目标，优先用满免费专长破冒
+                rk = (used_reg, -used_spec, unc) if search_mode == "min" else (-used_spec, unc, used_reg)
                 if best_feasible is None or rk < best_feasible[0]:
                     best_feasible = (rk, reg_b, spec_b, base, fin, unc)
         elif unc_f < best_infeasible[0]:
@@ -475,8 +492,9 @@ def _allocate_breakers_beam(eng, req_arr, height_in, caps_vec,
     best_feasible = None
     ok_f, _ = _targets_met_truly(eng, f_base, f_reg + f_spec, active, req_arr, height_in, caps_vec)
     if ok_f and f_unc <= OVR_LIMIT:
-        u0 = int(np.sum(f_reg) + np.sum(f_spec))
-        rk0 = (u0, f_unc) if search_mode == "min" else (f_unc, u0)
+        ur0 = int(np.sum(f_reg))
+        us0 = int(np.sum(f_spec))
+        rk0 = (ur0, -us0, f_unc) if search_mode == "min" else (-us0, f_unc, ur0)
         best_feasible = (rk0, f_reg, f_spec, f_base, f_fin, f_unc)
 
     # 挑出最有潜力的前 3 个原型表（含 f_base 所在原型）分别跑束搜索
@@ -531,8 +549,9 @@ def _allocate_breakers_beam(eng, req_arr, height_in, caps_vec,
                                 search_mode, spec_discipline, rem_reg_max, rem_spec_max,
                             )
                             if ok_t:
-                                uc = int(np.sum(nr) + np.sum(ns))
-                                rk = (uc, nu_f)
+                                ur = int(np.sum(nr))
+                                us = int(np.sum(ns))
+                                rk = (ur, -us, nu_f)
                                 if best_pt_feas is None or rk < best_pt_feas[0]:
                                     best_pt_feas = (rk, nr, ns, nb_f, fc, nu_f)
                 if best_pt_feas is not None:
@@ -549,8 +568,9 @@ def _allocate_breakers_beam(eng, req_arr, height_in, caps_vec,
                         search_mode, spec_discipline, rem_reg_max, rem_spec_max,
                     )
                     if ok_t:
-                        uc = int(np.sum(nr) + np.sum(ns))
-                        rk = (nu_f, uc)
+                        ur = int(np.sum(nr))
+                        us = int(np.sum(ns))
+                        rk = (-us, nu_f, ur)
                         if best_pt_feas is None or rk < best_pt_feas[0]:
                             best_pt_feas = (rk, nr, ns, nb_f, fc, nu_f)
         if best_pt_feas is not None and (best_feasible is None or best_pt_feas[0] < best_feasible[0]):
@@ -677,20 +697,25 @@ def _spend_leftover_2k27(eng, base_in, reg_b_in, spec_b_in, caps_vec, req_arr,
         if not has_breakers or _targets_met_truly(eng, cand_base, tot_b, active, req_arr, height_in, caps_vec)[0]:
             base = cand_base
 
-    # 固定破冒模式下，把剩余未用的破冒器按该方向加在收益最高的未满属性上
+    # 无论最少破冒模式还是指定数量模式，只要选了专长破冒且仍有剩余，一定用满专长破冒（优先本专长学科）
     final = eng.apply_breakers_on_vec(base, reg_b + spec_b, height_in, caps_vec)
     while rem_spec_extra > 0 or rem_reg_extra > 0:
         best_i = -1
         best_spec = False
         best_sc = 0.0
+        use_spec_only = (rem_spec_extra > 0)
         for i in range(21):
             if reg_b[i] + spec_b[i] >= 5 or final[i] >= caps_vec[i]:
                 continue
-            use_spec = rem_spec_extra > 0 and can_use_spec(i, spec_discipline)
+            can_sp = can_use_spec(i, spec_discipline)
+            if use_spec_only and not can_sp:
+                continue
+            use_spec = rem_spec_extra > 0 and can_sp
             if not use_spec and rem_reg_extra <= 0:
                 continue
             g = eng.cap_breaker_step(final, i, height_in, caps_vec)
-            sc = g * float(w_arr[i]) * (1.15 if use_spec else 1.0)
+            cat_bonus = 1.4 if (use_spec and ATTR_CAT[ATTR_KEYS[i]] == spec_discipline) else 1.0
+            sc = g * float(w_arr[i]) * cat_bonus
             if sc > best_sc:
                 best_sc = sc
                 best_i = i
@@ -828,8 +853,9 @@ def solve_multi_plans(targets, pos, height_in, weight_lb, wingspan_in,
         )]
 
     rem_reg_extra = max(0, int(max_reg_breakers) - int(np.sum(reg_b0))) if search_mode == "fixed" else 0
+    # 只要用户选了专长学科与专长破冒数，无论哪种模式都把剩余专长破冒全部用上
     rem_spec_extra = max(0, int(max_spec_breakers) - int(np.sum(spec_b0))) if (
-        search_mode == "fixed" and spec_discipline != "未选择"
+        spec_discipline != "未选择" and int(max_spec_breakers) > 0
     ) else 0
 
     plans = []

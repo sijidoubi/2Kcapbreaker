@@ -727,13 +727,18 @@ class CapBreakerBoardWidget(QtWidgets.QWidget):
                     it["name"],
                 )
 
-                # 已投破冒个数标签（如 "5个" 或 "3普+2专"）
+                # 已投破冒个数标签（如 "5个" / "2个·专2" / "3+2专"）
                 if total_b > 0:
-                    b_tag = f"{it['reg_b']}+{it['spec_b']}专" if it["spec_b"] else f"{total_b}个"
+                    if it["spec_b"] and it["reg_b"] == 0:
+                        b_tag = f"{total_b}个·专{it['spec_b']}"
+                    elif it["spec_b"]:
+                        b_tag = f"{it['reg_b']}+{it['spec_b']}专"
+                    else:
+                        b_tag = f"{total_b}个"
                     p.setFont(f_tag)
                     p.setPen(accent)
                     p.drawText(
-                        QtCore.QRectF(x0 + base_w - 70, y, 36, row_h),
+                        QtCore.QRectF(x0 + base_w - 84, y, 50, row_h),
                         QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter,
                         b_tag,
                     )
@@ -1690,8 +1695,10 @@ class BuildPlannerPage(QtWidgets.QWidget):
         for d in DISCIPLINE_ORDER:
             box = QtWidgets.QFrame()
             col = CAT_COLORS[DISCIPLINE_CN[d]]
+            qc = QtGui.QColor(col)
             box.setStyleSheet(
-                f"QFrame {{ background-color: #141925; border: 1px solid {col}55; border-radius: 6px; }}"
+                f"QFrame {{ background-color: #141925; "
+                f"border: 1px solid rgba({qc.red()},{qc.green()},{qc.blue()},115); border-radius: 6px; }}"
             )
             bl = QtWidgets.QHBoxLayout(box)
             bl.setContentsMargins(10, 5, 10, 5)

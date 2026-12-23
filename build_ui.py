@@ -62,13 +62,14 @@ QUICK_PRESETS = {
     },
 }
 
+# 严格遵循 NBA 2K27 游戏原生 6 大学科配色（终结蓝/投篮绿/组织橘/防守红/篮板紫/体格米黄）
 CAT_COLORS = {
-    "终结": "#f97316",
-    "投篮": "#22c55e",
-    "组织": "#06b6d4",
-    "防守": "#6366f1",
-    "篮板": "#ec4899",
-    "体格": "#60a5fa",
+    "终结": "#60a5fa",
+    "投篮": "#34d399",
+    "组织": "#f59e0b",
+    "防守": "#f87171",
+    "篮板": "#a855f7",
+    "体格": "#e5c99b",
 }
 
 TIER_COLORS = {
@@ -1381,13 +1382,9 @@ class BuildPlannerPage(QtWidgets.QWidget):
         tok_row = QtWidgets.QHBoxLayout()
         tok_row.setSpacing(6)
         self.tok_disc_lbls = {}
-        disc_colors = {
-            "finishing": "#3b82f6", "shooting": "#22c55e", "playmaking": "#f59e0b",
-            "defense": "#ef4444", "rebounding": "#a855f7", "physicals": "#fb923c",
-        }
         for d in DISCIPLINE_ORDER:
             box = QtWidgets.QFrame()
-            col = disc_colors[d]
+            col = CAT_COLORS[DISCIPLINE_CN[d]]
             box.setStyleSheet(
                 f"QFrame {{ background-color: #141925; border: 1px solid {col}55; border-radius: 6px; }}"
             )

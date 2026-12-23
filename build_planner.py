@@ -520,23 +520,40 @@ def _allocate_breakers_beam(eng, req_arr, height_in, caps_vec,
                 break
             next_cands.sort(key=lambda x: x[0])
             beam = [(x[0], x[1], x[2]) for x in next_cands[:beam_width]]
-            for nu, nr, ns, _nb in next_cands[:beam_width]:
-                if nu <= OVR_LIMIT:
-                    ok_c, nb_f, fc, nu_f = _eval_feasible_for_pt(
-                        eng, pt, tbl, active, req_arr, nr, ns, height_in, caps_vec
-                    )
-                    if ok_c:
-                        nr, ns, nb_f, fc, nu_f, ok_t = _trim_and_swap_feasible(
-                            eng, pt, tbl, active, req_arr, nr, ns, height_in, caps_vec,
-                            search_mode, spec_discipline, rem_reg_max, rem_spec_max,
+            if search_mode == "min":
+                for nu, nr, ns, _nb in next_cands[:4]:
+                    if nu <= OVR_LIMIT:
+                        ok_c, nb_f, fc, nu_f = _eval_feasible_for_pt(
+                            eng, pt, tbl, active, req_arr, nr, ns, height_in, caps_vec
                         )
-                        if ok_t:
-                            uc = int(np.sum(nr) + np.sum(ns))
-                            rk = (uc, nu_f) if search_mode == "min" else (nu_f, uc)
-                            if best_pt_feas is None or rk < best_pt_feas[0]:
-                                best_pt_feas = (rk, nr, ns, nb_f, fc, nu_f)
-            if search_mode == "min" and best_pt_feas is not None:
-                break
+                        if ok_c:
+                            nr, ns, nb_f, fc, nu_f, ok_t = _trim_and_swap_feasible(
+                                eng, pt, tbl, active, req_arr, nr, ns, height_in, caps_vec,
+                                search_mode, spec_discipline, rem_reg_max, rem_spec_max,
+                            )
+                            if ok_t:
+                                uc = int(np.sum(nr) + np.sum(ns))
+                                rk = (uc, nu_f)
+                                if best_pt_feas is None or rk < best_pt_feas[0]:
+                                    best_pt_feas = (rk, nr, ns, nb_f, fc, nu_f)
+                if best_pt_feas is not None:
+                    break
+        # fixed 模式下在束搜索最终层统一校验并精修，避免每层重复精修拖慢速度
+        if search_mode != "min" and beam:
+            for _nu, nr, ns in beam[:3]:
+                ok_c, nb_f, fc, nu_f = _eval_feasible_for_pt(
+                    eng, pt, tbl, active, req_arr, nr, ns, height_in, caps_vec
+                )
+                if ok_c:
+                    nr, ns, nb_f, fc, nu_f, ok_t = _trim_and_swap_feasible(
+                        eng, pt, tbl, active, req_arr, nr, ns, height_in, caps_vec,
+                        search_mode, spec_discipline, rem_reg_max, rem_spec_max,
+                    )
+                    if ok_t:
+                        uc = int(np.sum(nr) + np.sum(ns))
+                        rk = (nu_f, uc)
+                        if best_pt_feas is None or rk < best_pt_feas[0]:
+                            best_pt_feas = (rk, nr, ns, nb_f, fc, nu_f)
         if best_pt_feas is not None and (best_feasible is None or best_pt_feas[0] < best_feasible[0]):
             best_feasible = best_pt_feas
 

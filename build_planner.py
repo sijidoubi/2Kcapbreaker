@@ -73,9 +73,10 @@ def normalize_targets(targets):
 
 
 def can_use_spec(attr_idx, spec_discipline):
+    """NBA 2K27 官方规则：体格已独立为第 6 个专长学科，专长破冒严格限定用于所选学科本身"""
     if not spec_discipline or spec_discipline == "未选择":
         return False
-    return ATTR_CAT[ATTR_KEYS[attr_idx]] in (spec_discipline, "体格")
+    return ATTR_CAT[ATTR_KEYS[attr_idx]] == spec_discipline
 
 
 def _min_base_table_for_pt(eng, pt, req_arr, height_in, caps_vec):

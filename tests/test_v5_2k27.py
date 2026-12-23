@@ -183,8 +183,9 @@ try:
     )
     pd0 = ps_def[0]
     spec_used_attrs = {r["name"]: r["spec_b"] for r in pd0["rows"] if r["spec_b"] > 0}
-    check(pd0["status"] == "ok" and pd0["used_spec"] == 2 and pd0["used_reg"] <= 21,
-          f"防守专长 2 个必用满且省普通破冒：{pd0['used_reg']}普+{pd0['used_spec']}专（专长落点 {spec_used_attrs}）")
+    spec_cats = {r["category"] for r in pd0["rows"] if r["spec_b"] > 0}
+    check(pd0["status"] == "ok" and pd0["used_spec"] == 2 and spec_cats == {"防守"} and pd0["used_reg"] <= 21,
+          f"防守专长 2 个严格落防守且省普通破冒：{pd0['used_reg']}普+{pd0['used_spec']}专（专长落点 {spec_used_attrs}）")
 
     # 5) Qt 全 10 页离屏渲染与检索
     import core  # noqa: E402

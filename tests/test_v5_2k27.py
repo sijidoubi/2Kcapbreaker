@@ -1,0 +1,242 @@
+# -*- coding: utf-8 -*-
+"""
+NBA 2K27 真实引擎 (v5.0) 全链路回归测试：
+1) 21/21 精确属性上限
+2) 256/256 混合向量 OVR 与获胜原型精确对齐 (< 1e-4)
+3) 75/75 均分向量 OVR 精确对齐 (< 1e-4)
+4) 53 枚真实徽章 + 精确代币 + 2,914 个官方动作包
+5) 联合破冒 + 专长破冒 + 9 方向求解
+6) 全部 10 个 Qt 页面离屏渲染与搜索联动
+"""
+import os
+import sys
+import json
+import time
+import shutil
+import tempfile
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+
+from engine_2k27 import Engine2K27  # noqa: E402
+from build_planner import solve_multi_plans, inches_to_dual  # noqa: E402
+from build_ui import QUICK_PRESETS  # noqa: E402
+import numpy as np  # noqa: E402
+
+tmp = tempfile.mkdtemp()
+FAILS = []
+
+
+def check(cond, msg):
+    print(("  PASS  " if cond else "  FAIL  ") + msg)
+    if not cond:
+        FAILS.append(msg)
+
+
+try:
+    t0 = time.perf_counter()
+    eng = Engine2K27()
+    load_s = time.perf_counter() - t0
+    check(load_s < 1.5, f"高速加载 2K27 编译缓存完成（{load_s:.3f}s）")
+    check(len(eng.badges) == 53, f"真实 2K27 徽章数 = {len(eng.badges)}")
+    check(len(eng.animations) == 2914, f"官方动作包数 = {len(eng.animations)}")
+
+    # 1) 21/21 属性上限校验（参考体型） + 18 组跨身高实时热更 149/149 校验
+    sample_caps = json.load(open(os.path.join(ROOT, "data_2k27/bodies/attribute_caps_sample.json"), encoding="utf-8"))["data"]
+    my_caps = eng.compute_caps_vec(75, 198, 78)
+    cap_ok = sum(1 for r in sample_caps if int(my_caps[r["attribute"]]) == r["cap"])
+    check(cap_ok == 21, f"属性上限精确复现：{cap_ok}/21")
+
+    live_checks = [
+        (69, 145, 69, {0: 92, 1: 92, 2: 72, 5: 99}),
+        (74, 165, 75, {0: 94, 1: 94, 2: 89, 3: 46, 4: 73, 5: 99, 6: 99, 7: 99, 8: 99, 9: 98, 10: 94, 11: 65, 12: 82, 13: 96, 14: 59, 15: 55, 16: 57, 17: 99, 18: 99, 19: 51, 20: 99}),
+        (74, 220, 80, {0: 99, 1: 99, 2: 95, 5: 90}),
+        (76, 175, 76, {2: 90, 12: 87, 14: 61}),
+        (77, 175, 77, {0: 92, 1: 92, 2: 90, 3: 64, 4: 86, 5: 99, 6: 99, 7: 99, 8: 99, 9: 95, 10: 89, 11: 74, 12: 87, 13: 92, 14: 62, 15: 64, 16: 66, 17: 97, 18: 97, 19: 65, 20: 99}),
+        (78, 180, 78, {2: 90, 12: 87, 13: 90, 14: 64}),
+        (79, 180, 79, {0: 92, 1: 92, 2: 90, 3: 91, 4: 92, 5: 98, 6: 92, 7: 99, 8: 99, 9: 91, 10: 83, 11: 89, 12: 87, 13: 88, 14: 70, 15: 67, 16: 73, 17: 91, 18: 91, 19: 76, 20: 99}),
+        (79, 270, 79, {2: 90, 12: 92, 13: 88, 14: 70, 19: 99, 17: 88}),
+        (79, 215, 82, {0: 99, 1: 99, 2: 96, 5: 93, 12: 95}),
+        (79, 180, 85, {0: 99, 1: 99, 2: 99, 3: 99, 5: 87, 6: 81, 12: 99, 13: 99, 14: 87, 19: 69, 20: 99}),
+        (79, 270, 85, {0: 99, 1: 99, 2: 99, 3: 99, 17: 88, 19: 99, 20: 95}),
+        (80, 185, 80, {2: 88, 12: 87, 13: 84, 14: 75}),
+        (80, 275, 80, {2: 88, 12: 90, 14: 75}),
+        (81, 185, 81, {2: 87, 12: 87, 14: 81}),
+        (82, 200, 82, {2: 85, 12: 84, 14: 88}),
+        (82, 240, 85, {0: 99, 1: 96, 2: 91, 5: 88}),
+        (85, 220, 85, {0: 92, 1: 80, 2: 77, 5: 93}),
+        (85, 290, 91, {0: 99, 1: 82, 2: 78, 3: 99, 4: 99, 5: 80, 6: 78, 7: 91, 8: 99, 9: 61, 10: 43, 11: 99, 12: 57, 13: 67, 14: 99, 15: 99, 16: 99, 17: 52, 18: 37, 19: 99, 20: 72}),
+    ]
+    live_ok = live_tot = 0
+    for h, w_lb, ws, exp in live_checks:
+        cv = eng.compute_caps_vec(h, w_lb, ws)
+        for idx, sv in exp.items():
+            live_tot += 1
+            if int(cv[idx]) == sv:
+                live_ok += 1
+    check(live_ok == live_tot, f"18 组跨身高实时热更上限零误差对齐：{live_ok}/{live_tot}")
+
+    # 2) 256/256 混合向量 OVR + 获胜原型校验
+    mixed = json.load(open(os.path.join(ROOT, "data_2k27/overall/mixed_vectors.json"), encoding="utf-8"))["data"]
+    max_err = 0.0
+    pt_ok = 0
+    for r in mixed:
+        _, unc, pt = eng.calculate_ovr(r["values"], 75)
+        max_err = max(max_err, abs(unc - r["uncapped"]))
+        if pt == r["uncapped_player_type"]:
+            pt_ok += 1
+    check(max_err < 1e-4 and pt_ok == 256, f"256 组混合向量 OVR max_err={max_err:.6f}，获胜原型={pt_ok}/256")
+
+    # 3) 75/75 均分向量校验
+    unif = json.load(open(os.path.join(ROOT, "data_2k27/overall/uniform_ratings.json"), encoding="utf-8"))["data"]
+    u_err = max(abs(eng.calculate_ovr([r["rating"]] * 21, 75)[0] - r["detailed"]) for r in unif)
+    check(u_err < 1e-4, f"75 组均分向量 OVR max_err={u_err:.6f}")
+
+    # 3.5) 13,280 条破冒实测精准度校验（K=16 + 14档台阶）
+    cb_rows = json.load(open(os.path.join(ROOT, "data_2k27/cap_breakers/gains_by_rating.json"), encoding="utf-8"))["data"]
+    cb_ex = cb_tot = cb_es = 0
+    for sc in ("near_caps", "isolated"):
+        base0 = my_caps.copy() if sc == "near_caps" else np.full(21, 25, dtype=np.int32)
+        by_ar = {}
+        for row in cb_rows:
+            if row["scenario"] == sc:
+                by_ar.setdefault((row["attribute"], row["rating"]), {})[row["application"]] = row["gain"]
+        for (a, r), apps in by_ar.items():
+            v = base0.copy()
+            v[a] = r
+            g0 = eng._cap_breaker_g0(v, a, 75)
+            cur = r
+            for app in range(5):
+                if app not in apps:
+                    continue
+                pg = eng._gain_from_g0(cur, int(my_caps[a]), g0)
+                cb_tot += 1
+                if pg == apps[app]:
+                    cb_ex += 1
+                cb_es += abs(pg - apps[app])
+                cur += apps[app]
+    cb_pct = cb_ex / cb_tot * 100.0
+    cb_mae = cb_es / cb_tot
+    check(cb_pct >= 92.0 and cb_mae < 0.09, f"13,280 条破冒实测精准度：零误差命中 {cb_pct:.2f}% ({cb_ex}/{cb_tot})，MAE={cb_mae:.4f}")
+    check(inches_to_dual(75) == "6'3\" / 191 cm", f"公英双显四舍五入正确：{inches_to_dual(75)}")
+
+    # 4) 多方向求解（快速 + 深度束搜索）
+    p0 = QUICK_PRESETS["6'7\" 持球3D (201cm)"]
+    t1 = time.perf_counter()
+    plans_min = solve_multi_plans(p0["targets"], p0["pos"], p0["height"], p0["weight"], p0["wingspan"],
+                                  search_mode="min", badge_pref="normal", depth="fast", engine=eng)
+    dt = time.perf_counter() - t1
+    check(len(plans_min) >= 6 and all(p["uncapped_ovr"] <= 98.9999 for p in plans_min),
+          f"最少破冒器 9 方向快速求解生成 {len(plans_min)} 套合法方案（耗时 {dt:.2f}s）")
+
+    p1 = QUICK_PRESETS["6'8\" 203cm 锋卫"]
+    t2 = time.perf_counter()
+    plans_deep = solve_multi_plans(p1["targets"], p1["pos"], p1["height"], p1["weight"], p1["wingspan"],
+                                   search_mode="fixed", max_reg_breakers=10,
+                                   spec_discipline="投篮", max_spec_breakers=2, badge_pref="strong",
+                                   depth="deep", engine=eng)
+    dt2 = time.perf_counter() - t2
+    check(len(plans_deep) >= 5 and plans_deep[0]["status"] == "ok",
+          f"深度束搜索+2专长破冒生成 {len(plans_deep)} 套方案（耗时 {dt2:.2f}s，首方案 {plans_deep[0]['used_reg']}普+{plans_deep[0]['used_spec']}专，{plans_deep[0]['unlocked_badges_count']}徽章，{plans_deep[0]['tokens_total']}代币）")
+
+    # 5) Qt 全 10 页离屏渲染与检索
+    import core  # noqa: E402
+    import gui_app  # noqa: E402
+    core.CONFIG_PATH = gui_app.CONFIG_PATH = os.path.join(tmp, "config.ini")
+    gui_app.PROFILES_PATH = os.path.join(tmp, "profiles.json")
+    gui_app.BUILDS_PATH = os.path.join(tmp, "builds.json")
+
+    from PySide6 import QtWidgets  # noqa: E402
+    app = QtWidgets.QApplication([])
+    app.setStyleSheet(gui_app.DARK_QSS)
+    w = gui_app.MainWindow()
+    w.show()
+    for i in range(10):
+        w._switch_page(i)
+    check(w.page_badges.tbl.rowCount() == 53, f"徽章门槛页完整显示 {w.page_badges.tbl.rowCount()} 枚真实徽章")
+    w.page_anims.ed_search.setText("Curry")
+    check(w.page_anims.tbl.rowCount() >= 1, f"动作包页搜索 Curry 命中 {w.page_anims.tbl.rowCount()} 条")
+    w.page_build_planner._select_plan(1)
+    check(w.page_build_planner.tbl_detail.rowCount() == 21, "切换方案卡片刷新 21 项明细表正常")
+    from build_ui import AttributeBadgesDialog  # noqa: E402
+    dlg = AttributeBadgesDialog(w, eng, "three_point", 74, 89, 99, [75] * 21)
+    check(dlg.tbl.rowCount() == 6, f"点击属性弹出关联徽章卡点窗口正常（三分命中 {dlg.tbl.rowCount()} 枚）")
+    dlg.close()
+    # 6) 离线一机一码授权（Ed25519 公私钥 + 激活弹窗 + 发码器 UI）测试
+    import license_mgr as licmgr  # noqa: E402
+    import keygen_tool  # noqa: E402
+    kd = json.load(open(os.path.join(ROOT, "owner_tools", "owner_private_key.json"), encoding="utf-8"))
+    seed = bytes.fromhex(kd["private_seed_hex"])
+    my_mid = licmgr.get_machine_id()
+    my_tok = licmgr.sign_license(seed, my_mid, note="测试用户", expire_date="0")
+    ok_t, info_t = licmgr.verify_license_token(my_tok, expected_machine_id=my_mid)
+    ok_bad, _ = licmgr.verify_license_token(my_tok, expected_machine_id="1111-2222-3333-4444")
+    check(ok_t and not ok_bad and info_t["note"] == "测试用户", f"Ed25519 一机一码验签与防拷贝正常（本机码 {my_mid}）")
+    lic_dlg = gui_app.LicenseDialog(initial_err="尚未激活")
+    check(lic_dlg.ed_mid.text() == my_mid, "离线激活弹窗正常显示本机机器码")
+    lic_dlg.close()
+
+    # 测试第一梯队新功能（1/2/4/5）：主宰与隔扣、滑条刻度、三标签属性弹窗、徽章/主宰潜力、上限变化高亮、单项帮填撤销与缺失胶囊
+    from build_ui import AttributeBadgesDialog, BadgePotentialDialog, TakeoverPotentialDialog
+    check(len(eng.contact_dunks()) == 12, f"官方隔扣包数量 = {len(eng.contact_dunks())}")
+    tks_all = eng.evaluate_takeovers(eng.compute_caps_vec(79, 215, 82))
+    check(len(tks_all) == 19, f"2K27 专精主宰数量 = {len(tks_all)}")
+
+    bp = w.page_build_planner
+    bp.show()
+    # 1) 滑条刻度 & 全维度 3 标签属性弹窗（切入扣篮同时关联徽章、隔扣包、主宰）
+    dd_ticks = bp.attr_sliders["driving_dunk"]._ticks
+    check(len(dd_ticks["badge"]) > 0 and len(dd_ticks["dunk"]) > 0 and len(dd_ticks["takeover"]) > 0,
+          f"切入扣篮滑条三类刻度正常（徽章{len(dd_ticks['badge'])}/隔扣{len(dd_ticks['dunk'])}/主宰{len(dd_ticks['takeover'])}）")
+    dd_dlg = AttributeBadgesDialog(bp, eng, "driving_dunk", 79, 89, 96, bp.active_vec_for_tables())
+    check(dd_dlg.tabs.count() == 3 and dd_dlg.tbl.rowCount() >= 2 and dd_dlg.tbl_dunk.rowCount() >= 4 and dd_dlg.tbl_tk.rowCount() >= 1,
+          "点击属性弹出 3 标签卡点窗口（徽章/隔扣包/主宰）正常")
+    dd_dlg.close()
+
+    # 2) 徽章潜力 & 主宰潜力弹窗 + 按钮文字
+    check("/53" in bp.btn_badge_pot.text() and "/19" in bp.btn_tk_pot.text(),
+          f"顶部潜力按钮正常（{bp.btn_badge_pot.text()} ｜ {bp.btn_tk_pot.text()}）")
+    bpot_dlg = BadgePotentialDialog(bp, eng, 79, 215, 82, eng.compute_caps_vec(79, 215, 82))
+    tpot_dlg = TakeoverPotentialDialog(bp, eng, 79, 215, 82, eng.compute_caps_vec(79, 215, 82))
+    check(bpot_dlg.tbl.rowCount() == 53, "徽章潜力弹窗完整渲染 53 枚徽章")
+    bpot_dlg.close()
+    tpot_dlg.close()
+
+    # 4) 调整臂展触发上限变化 ↑ / ↓ 绿红提示
+    old_wg = bp.current_wingspan()
+    new_wg = old_wg + 2 if old_wg + 2 <= bp.sl_wing.maximum() else old_wg - 2
+    bp.sl_wing.setValue(new_wg)
+    deltas = [bp.attr_caps[k].text() for k in ("three_point", "block", "driving_dunk", "close_shot") if ("↑" in bp.attr_caps[k].text() or "↓" in bp.attr_caps[k].text())]
+    check(len(deltas) >= 1, f"调整臂展实时显示上限变化 ↑/↓ 提示正常（如 {deltas[0] if deltas else '无'}）")
+
+    # 5) 逐项 ✦ 帮填与 ↶ 撤销 + 缺失关键项胶囊栏
+    bp._clear_all_targets()
+    check(not bp.missing_keys_frame.isHidden() and bp.missing_pills_lay.count() >= 4,
+          f"清空目标后显示缺失关键项胶囊栏（{bp.missing_pills_lay.count()} 个胶囊）")
+    check(bp.attr_assist_btns["three_point"].text() == "✦", "空白属性显示 ✦ 帮填单项按钮")
+    bp._on_attr_assist_click("three_point")
+    check(bp.attr_spins["three_point"].value() >= 70 and bp.attr_assist_btns["three_point"].text() == "↶",
+          f"点击 ✦ 帮填三分={bp.attr_spins['three_point'].value()} 并切换为 ↶ 撤销")
+    bp._on_attr_assist_click("three_point")
+    check(bp.attr_spins["three_point"].value() == 24 and bp.attr_assist_btns["three_point"].text() == "✦",
+          "点击 ↶ 撤销帮填恢复留空正常")
+
+    # 测试发码器窗口（使用临时台账文件，不污染作者真实台账）
+    orig_rec = keygen_tool.RECORDS_FILE
+    keygen_tool.RECORDS_FILE = os.path.join(tmp, "test_records.json")
+    try:
+        kg = keygen_tool.KeygenWindow()
+        check(kg.max_seats == 5, "发码器默认名额上限 = 5 台")
+        kg.close()
+    finally:
+        keygen_tool.RECORDS_FILE = orig_rec
+
+    w.close()
+    check(True, "全部 10 个 Qt 页面离屏渲染通过")
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+print("\nV5_2K27_ALL_PASS" if not FAILS else f"\nV5_2K27_FAIL {FAILS}")
+sys.exit(1 if FAILS else 0)

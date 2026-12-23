@@ -1,0 +1,33 @@
+# Python & virtual environment
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# PyInstaller build outputs & packaged binaries
+build/
+dist/
+release/
+_zip_stage/
+*.exe
+*.zip
+
+# Author private licensing keys & local user runtime data (NEVER commit!)
+owner_tools/
+*.key
+*private_key*
+issued_records.json
+config.ini
+profiles.json
+builds.json
+
+# Third-party raw dataset clone (app uses 97KB data_2k27_compiled.json.gz) & synthetic test video
+data_2k27/
+tests/synthetic_meter.mp4
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

@@ -1,0 +1,621 @@
+{
+  "note": "此文件为参考模板数据，可按 NBA 2K27 最新补丁实测数据自行修改或替换导入。",
+  "max_breakers_per_attr": 5,
+  "base_budget": 1380.0,
+  "breaker_curve": [
+    {
+      "max_base": 55,
+      "gain": 8
+    },
+    {
+      "max_base": 65,
+      "gain": 7
+    },
+    {
+      "max_base": 72,
+      "gain": 6
+    },
+    {
+      "max_base": 78,
+      "gain": 5
+    },
+    {
+      "max_base": 83,
+      "gain": 4
+    },
+    {
+      "max_base": 87,
+      "gain": 2
+    },
+    {
+      "max_base": 99,
+      "gain": 1
+    }
+  ],
+  "badges": [
+    {
+      "name": "神射手 (Deadeye)",
+      "category": "投篮",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "three_point",
+      "alt_attr": "mid_range",
+      "bronze": 78,
+      "silver": 85,
+      "gold": 93,
+      "hof": 96,
+      "legend": 99
+    },
+    {
+      "name": "无限射程 (Limitless Range)",
+      "category": "投篮",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "three_point",
+      "bronze": 83,
+      "silver": 89,
+      "gold": 93,
+      "hof": 96,
+      "legend": 99
+    },
+    {
+      "name": "定点射手 (Set Shot Specialist)",
+      "category": "投篮",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "three_point",
+      "alt_attr": "mid_range",
+      "bronze": 75,
+      "silver": 83,
+      "gold": 89,
+      "hof": 95,
+      "legend": 98
+    },
+    {
+      "name": "移动投篮手 (Shifty Shooter)",
+      "category": "投篮",
+      "min_h": 69,
+      "max_h": 85,
+      "attr": "three_point",
+      "alt_attr": "mid_range",
+      "bronze": 80,
+      "silver": 87,
+      "gold": 91,
+      "hof": 96,
+      "legend": 99
+    },
+    {
+      "name": "小打大专家 (Mini Marksman)",
+      "category": "投篮",
+      "min_h": 69,
+      "max_h": 75,
+      "attr": "three_point",
+      "alt_attr": "mid_range",
+      "bronze": 78,
+      "silver": 85,
+      "gold": 91,
+      "hof": 95,
+      "legend": 98
+    },
+    {
+      "name": "隔扣达人 (Posterizer)",
+      "category": "终结",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "driving_dunk",
+      "bronze": 73,
+      "silver": 87,
+      "gold": 93,
+      "hof": 96,
+      "legend": 99
+    },
+    {
+      "name": "空中魔术师 (Aerial Wizard)",
+      "category": "终结",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "driving_dunk",
+      "alt_attr": "standing_dunk",
+      "bronze": 70,
+      "silver": 80,
+      "gold": 87,
+      "hof": 93,
+      "legend": 97
+    },
+    {
+      "name": "强力终结者 (Physical Finisher)",
+      "category": "终结",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "driving_layup",
+      "bronze": 70,
+      "silver": 80,
+      "gold": 88,
+      "hof": 93,
+      "legend": 97
+    },
+    {
+      "name": "上篮大师 (Layup Mixmaster)",
+      "category": "终结",
+      "min_h": 69,
+      "max_h": 86,
+      "attr": "driving_layup",
+      "bronze": 75,
+      "silver": 85,
+      "gold": 90,
+      "hof": 94,
+      "legend": 98
+    },
+    {
+      "name": "抛投专家 (Float Game)",
+      "category": "终结",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "close_shot",
+      "alt_attr": "driving_layup",
+      "bronze": 73,
+      "silver": 84,
+      "gold": 90,
+      "hof": 94,
+      "legend": 98
+    },
+    {
+      "name": "内线起飞 (Rise Up)",
+      "category": "终结",
+      "min_h": 76,
+      "max_h": 87,
+      "attr": "standing_dunk",
+      "bronze": 72,
+      "silver": 81,
+      "gold": 90,
+      "hof": 95,
+      "legend": 99
+    },
+    {
+      "name": "背身强打 (Post Powerhouse)",
+      "category": "终结",
+      "min_h": 75,
+      "max_h": 87,
+      "attr": "post_control",
+      "bronze": 75,
+      "silver": 84,
+      "gold": 90,
+      "hof": 95,
+      "legend": 99
+    },
+    {
+      "name": "油漆区神童 (Paint Prodigy)",
+      "category": "终结",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "close_shot",
+      "bronze": 73,
+      "silver": 84,
+      "gold": 92,
+      "hof": 96,
+      "legend": 99
+    },
+    {
+      "name": "控球大师 (Handles for Days)",
+      "category": "组织",
+      "min_h": 69,
+      "max_h": 82,
+      "attr": "ball_handle",
+      "bronze": 75,
+      "silver": 85,
+      "gold": 93,
+      "hof": 95,
+      "legend": 98
+    },
+    {
+      "name": "护球大师 (Unpluckable)",
+      "category": "组织",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "ball_handle",
+      "alt_attr": "post_control",
+      "bronze": 70,
+      "silver": 80,
+      "gold": 92,
+      "hof": 95,
+      "legend": 98
+    },
+    {
+      "name": "脚踝刺客 (Ankle Assassin)",
+      "category": "组织",
+      "min_h": 69,
+      "max_h": 82,
+      "attr": "ball_handle",
+      "bronze": 75,
+      "silver": 86,
+      "gold": 93,
+      "hof": 96,
+      "legend": 99
+    },
+    {
+      "name": "闪电第一步 (Lightning Launch)",
+      "category": "组织",
+      "min_h": 69,
+      "max_h": 83,
+      "attr": "speed_with_ball",
+      "bronze": 68,
+      "silver": 75,
+      "gold": 86,
+      "hof": 91,
+      "legend": 94
+    },
+    {
+      "name": "强力运球 (Strong Handle)",
+      "category": "组织",
+      "min_h": 69,
+      "max_h": 85,
+      "attr": "ball_handle",
+      "bronze": 70,
+      "silver": 77,
+      "gold": 84,
+      "hof": 90,
+      "legend": 94
+    },
+    {
+      "name": "十美分 (Dimer)",
+      "category": "组织",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "pass_accuracy",
+      "bronze": 71,
+      "silver": 78,
+      "gold": 85,
+      "hof": 92,
+      "legend": 97
+    },
+    {
+      "name": "快攻发起者 (Break Starter)",
+      "category": "组织",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "pass_accuracy",
+      "bronze": 65,
+      "silver": 75,
+      "gold": 87,
+      "hof": 93,
+      "legend": 98
+    },
+    {
+      "name": "多面传球手 (Versatile Visionary)",
+      "category": "组织",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "pass_accuracy",
+      "bronze": 78,
+      "silver": 85,
+      "gold": 91,
+      "hof": 95,
+      "legend": 99
+    },
+    {
+      "name": "死亡缠绕 (On-Ball Menace)",
+      "category": "防守",
+      "min_h": 69,
+      "max_h": 84,
+      "attr": "perimeter_def",
+      "bronze": 74,
+      "silver": 85,
+      "gold": 92,
+      "hof": 96,
+      "legend": 99
+    },
+    {
+      "name": "挑战者 (Challenger)",
+      "category": "防守",
+      "min_h": 69,
+      "max_h": 85,
+      "attr": "perimeter_def",
+      "bronze": 71,
+      "silver": 82,
+      "gold": 92,
+      "hof": 95,
+      "legend": 99
+    },
+    {
+      "name": "绕掩护高手 (Pick Dodger)",
+      "category": "防守",
+      "min_h": 69,
+      "max_h": 84,
+      "attr": "perimeter_def",
+      "bronze": 74,
+      "silver": 85,
+      "gold": 91,
+      "hof": 95,
+      "legend": 99
+    },
+    {
+      "name": "不动如山 (Immovable Enforcer)",
+      "category": "防守",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "strength",
+      "bronze": 73,
+      "silver": 82,
+      "gold": 85,
+      "hof": 91,
+      "legend": 96
+    },
+    {
+      "name": "手套 (Glove)",
+      "category": "防守",
+      "min_h": 69,
+      "max_h": 85,
+      "attr": "steal",
+      "bronze": 67,
+      "silver": 79,
+      "gold": 91,
+      "hof": 96,
+      "legend": 99
+    },
+    {
+      "name": "拦截者 (Interceptor)",
+      "category": "防守",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "steal",
+      "bronze": 60,
+      "silver": 73,
+      "gold": 85,
+      "hof": 94,
+      "legend": 98
+    },
+    {
+      "name": "护框巡逻者 (Paint Patroller)",
+      "category": "防守",
+      "min_h": 76,
+      "max_h": 87,
+      "attr": "block",
+      "bronze": 74,
+      "silver": 84,
+      "gold": 93,
+      "hof": 97,
+      "legend": 99
+    },
+    {
+      "name": "追帽大师 (High-Flying Denier)",
+      "category": "防守",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "block",
+      "bronze": 68,
+      "silver": 78,
+      "gold": 88,
+      "hof": 93,
+      "legend": 97
+    },
+    {
+      "name": "内线封锁 (Post Lockdown)",
+      "category": "防守",
+      "min_h": 75,
+      "max_h": 87,
+      "attr": "interior_def",
+      "bronze": 74,
+      "silver": 82,
+      "gold": 88,
+      "hof": 94,
+      "legend": 98
+    },
+    {
+      "name": "篮板追逐者 (Rebound Chaser)",
+      "category": "篮板",
+      "min_h": 69,
+      "max_h": 87,
+      "attr": "def_rebound",
+      "alt_attr": "off_rebound",
+      "bronze": 60,
+      "silver": 80,
+      "gold": 92,
+      "hof": 96,
+      "legend": 99
+    },
+    {
+      "name": "卡位野兽 (Boxout Beast)",
+      "category": "篮板",
+      "min_h": 72,
+      "max_h": 87,
+      "attr": "def_rebound",
+      "alt_attr": "off_rebound",
+      "bronze": 60,
+      "silver": 79,
+      "gold": 85,
+      "hof": 94,
+      "legend": 99
+    },
+    {
+      "name": "无球跑动 (Slippery Off-Ball)",
+      "category": "体能",
+      "min_h": 69,
+      "max_h": 84,
+      "attr": "speed",
+      "alt_attr": "agility",
+      "bronze": 72,
+      "silver": 80,
+      "gold": 87,
+      "hof": 92,
+      "legend": 96
+    },
+    {
+      "name": "弹簧人 (Pogo Stick)",
+      "category": "体能",
+      "min_h": 73,
+      "max_h": 87,
+      "attr": "vertical",
+      "bronze": 70,
+      "silver": 78,
+      "gold": 84,
+      "hof": 90,
+      "legend": 95
+    }
+  ],
+  "animations": [
+    {
+      "name": "库里跳投基础 (Stephen Curry Base)",
+      "category": "跳投",
+      "min_h": 69,
+      "max_h": 76,
+      "reqs": {
+        "three_point": 90
+      },
+      "note": "小后卫经典快出手"
+    },
+    {
+      "name": "卡梅伦·托马斯跳投 (Cam Thomas Base)",
+      "category": "跳投",
+      "min_h": 69,
+      "max_h": 76,
+      "reqs": {
+        "three_point": 85
+      },
+      "note": "6'4 及以下高绿窗"
+    },
+    {
+      "name": "麦迪跳投基础 (Tracy McGrady Base)",
+      "category": "跳投",
+      "min_h": 77,
+      "max_h": 81,
+      "reqs": {
+        "three_point": 87
+      },
+      "note": "高后卫 / 锋线热门"
+    },
+    {
+      "name": "J.R. 史密斯跳投 (J.R. Smith Base)",
+      "category": "跳投",
+      "min_h": 77,
+      "max_h": 81,
+      "reqs": {
+        "three_point": 85
+      },
+      "note": "中大尺寸平稳节奏"
+    },
+    {
+      "name": "乔纳森·艾萨克跳投 (Jonathan Isaac Base)",
+      "category": "跳投",
+      "min_h": 82,
+      "max_h": 87,
+      "reqs": {
+        "three_point": 75
+      },
+      "note": "内线/大锋线低门槛"
+    },
+    {
+      "name": "德安吉洛·拉塞尔运球逃脱",
+      "category": "运球",
+      "min_h": 69,
+      "max_h": 78,
+      "reqs": {
+        "ball_handle": 85
+      },
+      "note": "胯下逃脱幅度大"
+    },
+    {
+      "name": "哈登原地试探 (James Harden Size-Up)",
+      "category": "运球",
+      "min_h": 69,
+      "max_h": 81,
+      "reqs": {
+        "ball_handle": 86
+      },
+      "note": "招牌炒菜试探"
+    },
+    {
+      "name": "加兰运球风格 (Darius Garland Style)",
+      "category": "运球",
+      "min_h": 69,
+      "max_h": 76,
+      "reqs": {
+        "speed_with_ball": 86
+      },
+      "note": "小后卫爆发起步"
+    },
+    {
+      "name": "斯科特·亨德森运球风格",
+      "category": "运球",
+      "min_h": 69,
+      "max_h": 81,
+      "reqs": {
+        "speed_with_ball": 80
+      },
+      "note": "高后卫通用爆发"
+    },
+    {
+      "name": "专业隔扣包 (Pro Contact Dunks Off Two)",
+      "category": "扣篮",
+      "min_h": 69,
+      "max_h": 87,
+      "reqs": {
+        "driving_dunk": 87,
+        "vertical": 75
+      },
+      "note": "双脚起跳专业隔扣"
+    },
+    {
+      "name": "精英隔扣包 (Elite Contact Dunks Off Two)",
+      "category": "扣篮",
+      "min_h": 69,
+      "max_h": 87,
+      "reqs": {
+        "driving_dunk": 93,
+        "vertical": 80
+      },
+      "note": "双脚精英隔扣"
+    },
+    {
+      "name": "小个隔扣包 (Small Contact Dunks)",
+      "category": "扣篮",
+      "min_h": 69,
+      "max_h": 76,
+      "reqs": {
+        "driving_dunk": 86,
+        "vertical": 85
+      },
+      "note": "6'4 及以下专属"
+    },
+    {
+      "name": "原地大个精英隔扣 (Bigman Contact)",
+      "category": "扣篮",
+      "min_h": 82,
+      "max_h": 87,
+      "reqs": {
+        "standing_dunk": 90,
+        "vertical": 75
+      },
+      "note": "6'10 及以上内线"
+    },
+    {
+      "name": "欧文上篮包 (Kyrie Irving Layup)",
+      "category": "上篮",
+      "min_h": 69,
+      "max_h": 76,
+      "reqs": {
+        "driving_layup": 90
+      },
+      "note": "高难度拉杆上篮"
+    },
+    {
+      "name": "德罗赞/通用上篮包",
+      "category": "上篮",
+      "min_h": 69,
+      "max_h": 83,
+      "reqs": {
+        "driving_layup": 80
+      },
+      "note": "性价比高"
+    },
+    {
+      "name": "哈利伯顿传球风格",
+      "category": "传球",
+      "min_h": 69,
+      "max_h": 87,
+      "reqs": {
+        "pass_accuracy": 89
+      },
+      "note": "传球出手最快"
+    }
+  ]
+}

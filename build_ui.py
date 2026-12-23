@@ -17,6 +17,7 @@ from engine_2k27 import (
 )
 from build_planner import (
     POSITIONS, SPECIALIZATION_DISCIPLINES, BADGE_PREFS,
+    MAX_REG_BREAKERS, MAX_SPEC_BREAKERS,
     inches_to_dual, lb_to_dual, normalize_targets, solve_multi_plans,
 )
 
@@ -1412,9 +1413,10 @@ class BuildPlannerPage(QtWidgets.QWidget):
         opt_row.addWidget(self.cmb_mode)
 
         self.sp_reg_b = QtWidgets.QSpinBox()
-        self.sp_reg_b.setRange(0, 28)
+        self.sp_reg_b.setRange(0, MAX_REG_BREAKERS)
         self.sp_reg_b.setValue(8)
         self.sp_reg_b.setSuffix(" 个普通")
+        self.sp_reg_b.setToolTip(f"常规破冒器最多 {MAX_REG_BREAKERS} 个（总上限 28 个 = {MAX_REG_BREAKERS} 常规 + {MAX_SPEC_BREAKERS} 专长）")
         self.sp_reg_b.setEnabled(False)
         opt_row.addWidget(self.sp_reg_b)
 
@@ -1426,7 +1428,9 @@ class BuildPlannerPage(QtWidgets.QWidget):
         opt_row.addWidget(QtWidgets.QLabel("专长破冒:"))
         self.cmb_spec_cnt = QtWidgets.QComboBox()
         self.cmb_spec_cnt.addItem("无 (0)", 0)
+        self.cmb_spec_cnt.addItem("1 个", 1)
         self.cmb_spec_cnt.addItem("2 个", 2)
+        self.cmb_spec_cnt.setToolTip(f"专长破冒最多 {MAX_SPEC_BREAKERS} 个（严格用于所选学科，与最多 {MAX_REG_BREAKERS} 个常规合计上限 28 个）")
         opt_row.addWidget(self.cmb_spec_cnt)
 
         opt_row.addWidget(QtWidgets.QLabel("徽章偏好:"))
@@ -2288,15 +2292,22 @@ class BuildPlannerPage(QtWidgets.QWidget):
             p0 = plans[0] if plans else None
             mode = self.cmb_mode.currentData()
             ovr_hint = f"（满破冒基础总评仍为 {p0['uncapped_ovr']:.2f} > 99）" if p0 else ""
+            spec_disc = self.cmb_spec_disc.currentText()
+            spec_cnt = int(self.cmb_spec_cnt.currentData() or 0) if spec_disc != "未选择" else 0
             if mode == "min":
+                if spec_cnt > 0:
+                    lim_desc = f"{MAX_REG_BREAKERS} 常规 + {spec_cnt} {spec_disc}专长（共 {MAX_REG_BREAKERS + spec_cnt} 个破冒器）"
+                else:
+                    lim_desc = f"{MAX_REG_BREAKERS} 个常规破冒器（总 28 个中另有 {MAX_SPEC_BREAKERS} 个需选专长学科获取）"
                 err_msg = (
-                    f"✕ 在 28 个破冒器的上限内，未能找到符合你全部目标数值的方案{ovr_hint}。"
-                    f"请降低部分属性的目标值后重试。"
+                    f"✕ 在 {lim_desc} 的上限内，未能找到符合你全部目标数值的方案{ovr_hint}。"
+                    f"请降低部分属性的目标值或启用专长破冒后重试。"
                 )
             else:
-                cap_n = self.sp_reg_b.value() + (int(self.cmb_spec_cnt.currentData() or 0) if self.cmb_spec_disc.currentText() != "未选择" else 0)
+                reg_cnt = self.sp_reg_b.value()
+                lim_desc = f"{reg_cnt} 常规 + {spec_cnt} {spec_disc}专长（共 {reg_cnt + spec_cnt} 个）" if spec_cnt > 0 else f"{reg_cnt} 个常规破冒器"
                 err_msg = (
-                    f"✕ 在当前指定的 {cap_n} 个破冒器上限内，未能找到符合你全部目标数值的方案{ovr_hint}。"
+                    f"✕ 在当前指定的 {lim_desc} 上限内，未能找到符合你全部目标数值的方案{ovr_hint}。"
                     f"请增加破冒数量、切到「最少破冒器」或降低部分属性目标后重试。"
                 )
             self.lbl_solving.setStyleSheet("color: #f87171; font-weight: 700;")

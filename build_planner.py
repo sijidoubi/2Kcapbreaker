@@ -21,6 +21,8 @@ from engine_2k27 import (
 )
 
 OVR_LIMIT = 98.9999
+MAX_REG_BREAKERS = 26
+MAX_SPEC_BREAKERS = 2
 POSITIONS = ["ANY", "PG", "SG", "SF", "PF", "C"]
 SPECIALIZATION_DISCIPLINES = ["未选择", "终结", "投篮", "组织", "防守", "篮板", "体格"]
 BADGE_PREFS = [
@@ -309,8 +311,8 @@ def _distinct_pt_tables(eng, req_arr, height_in, caps_vec):
 def _allocate_breakers_coupled(eng, req_arr, height_in, caps_vec,
                                search_mode, max_reg, spec_discipline, max_spec):
     """Phase 1（快速模式）：跨全部 15 原型搜索（支持原型翻转触发高破冒跃升）+ 1换1精修与多余破冒回收"""
-    rem_reg_max = 28 if search_mode == "min" else max(0, int(max_reg))
-    rem_spec_max = max(0, int(max_spec)) if spec_discipline != "未选择" else 0
+    rem_reg_max = MAX_REG_BREAKERS if search_mode == "min" else min(MAX_REG_BREAKERS, max(0, int(max_reg)))
+    rem_spec_max = min(MAX_SPEC_BREAKERS, max(0, int(max_spec))) if spec_discipline != "未选择" else 0
     active = [i for i in range(21) if req_arr[i] > 25]
 
     reg0 = np.zeros(21, dtype=np.int32)
@@ -483,8 +485,8 @@ def _allocate_breakers_beam(eng, req_arr, height_in, caps_vec,
     f_reg, f_spec, f_base, f_fin, f_unc = _allocate_breakers_coupled(
         eng, req_arr, height_in, caps_vec, search_mode, max_reg, spec_discipline, max_spec
     )
-    rem_reg_max = 28 if search_mode == "min" else max(0, int(max_reg))
-    rem_spec_max = max(0, int(max_spec)) if spec_discipline != "未选择" else 0
+    rem_reg_max = MAX_REG_BREAKERS if search_mode == "min" else min(MAX_REG_BREAKERS, max(0, int(max_reg)))
+    rem_spec_max = min(MAX_SPEC_BREAKERS, max(0, int(max_spec))) if spec_discipline != "未选择" else 0
     total_cap = rem_reg_max + rem_spec_max
     active = [i for i in range(21) if req_arr[i] > 25]
     if not active or total_cap <= 0:
@@ -831,18 +833,21 @@ def solve_multi_plans(targets, pos, height_in, weight_lb, wingspan_in,
         if v is not None and int(v) > 25:
             req_arr[i] = min(int(caps_vec[i]), int(v))
 
+    max_reg_clamped = min(MAX_REG_BREAKERS, max(0, int(max_reg_breakers)))
+    max_spec_clamped = min(MAX_SPEC_BREAKERS, max(0, int(max_spec_breakers))) if spec_discipline != "未选择" else 0
+
     is_deep = (depth == "deep")
     if is_deep:
         reg_b0, spec_b0, base0, final0, unc0 = _allocate_breakers_beam(
             eng, req_arr, height_in, caps_vec,
-            search_mode=search_mode, max_reg=max_reg_breakers,
-            spec_discipline=spec_discipline, max_spec=max_spec_breakers, beam_width=10,
+            search_mode=search_mode, max_reg=max_reg_clamped,
+            spec_discipline=spec_discipline, max_spec=max_spec_clamped, beam_width=10,
         )
     else:
         reg_b0, spec_b0, base0, final0, unc0 = _allocate_breakers_coupled(
             eng, req_arr, height_in, caps_vec,
-            search_mode=search_mode, max_reg=max_reg_breakers,
-            spec_discipline=spec_discipline, max_spec=max_spec_breakers,
+            search_mode=search_mode, max_reg=max_reg_clamped,
+            spec_discipline=spec_discipline, max_spec=max_spec_clamped,
         )
 
     if unc0 > OVR_LIMIT:
@@ -853,11 +858,9 @@ def solve_multi_plans(targets, pos, height_in, weight_lb, wingspan_in,
             "最接近达标方案（当前超 99 总评，建议增加破冒或微调目标）"
         )]
 
-    rem_reg_extra = max(0, int(max_reg_breakers) - int(np.sum(reg_b0))) if search_mode == "fixed" else 0
+    rem_reg_extra = max(0, max_reg_clamped - int(np.sum(reg_b0))) if search_mode == "fixed" else 0
     # 只要用户选了专长学科与专长破冒数，无论哪种模式都把剩余专长破冒全部用上
-    rem_spec_extra = max(0, int(max_spec_breakers) - int(np.sum(spec_b0))) if (
-        spec_discipline != "未选择" and int(max_spec_breakers) > 0
-    ) else 0
+    rem_spec_extra = max(0, max_spec_clamped - int(np.sum(spec_b0))) if max_spec_clamped > 0 else 0
 
     plans = []
     seen = set()

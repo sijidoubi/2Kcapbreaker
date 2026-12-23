@@ -163,7 +163,7 @@ try:
     }
     plans_flip = solve_multi_plans(
         t_flip, pos="SF", height_in=81, weight_lb=188, wingspan_in=87,
-        search_mode="min", max_reg_breakers=28, depth="fast", engine=eng,
+        search_mode="min", max_reg_breakers=26, depth="fast", engine=eng,
     )
     pf0 = plans_flip[0]
     all_met = all(pf0["final_attrs"][k] >= v for k, v in t_flip.items())
@@ -178,7 +178,7 @@ try:
     }
     ps_def = solve_multi_plans(
         t_pf_spec, pos="PF", height_in=83, weight_lb=257, wingspan_in=89,
-        search_mode="min", max_reg_breakers=28, spec_discipline="防守", max_spec_breakers=2,
+        search_mode="min", max_reg_breakers=26, spec_discipline="防守", max_spec_breakers=2,
         depth="fast", engine=eng,
     )
     pd0 = ps_def[0]
@@ -186,6 +186,29 @@ try:
     spec_cats = {r["category"] for r in pd0["rows"] if r["spec_b"] > 0}
     check(pd0["status"] == "ok" and pd0["used_spec"] == 2 and spec_cats == {"防守"} and pd0["used_reg"] <= 21,
           f"防守专长 2 个严格落防守且省普通破冒：{pd0['used_reg']}普+{pd0['used_spec']}专（专长落点 {spec_used_attrs}）")
+
+    # 4d) 26 常规 + 2 专长 = 28 总破冒硬上限校验（绝不允许用出 27/28 个常规破冒）
+    t_extreme = {k: 99 for k in [
+        "close_shot", "driving_layup", "driving_dunk", "standing_dunk",
+        "three_point", "pass_accuracy", "ball_handle", "perimeter_defense",
+        "steal", "block", "defensive_rebound", "speed", "agility", "strength", "vertical",
+    ]}
+    p_lim_no_spec = solve_multi_plans(
+        t_extreme, pos="PG", height_in=78, weight_lb=223, wingspan_in=84,
+        search_mode="min", max_reg_breakers=99, spec_discipline="未选择", max_spec_breakers=9,
+        depth="fast", engine=eng,
+    )[0]
+    p_lim_with_spec = solve_multi_plans(
+        t_extreme, pos="PG", height_in=78, weight_lb=223, wingspan_in=84,
+        search_mode="fixed", max_reg_breakers=99, spec_discipline="防守", max_spec_breakers=9,
+        depth="fast", engine=eng,
+    )[0]
+    check(
+        p_lim_no_spec["used_reg"] <= 26 and p_lim_no_spec["used_spec"] == 0
+        and p_lim_with_spec["used_reg"] <= 26 and p_lim_with_spec["used_spec"] <= 2
+        and p_lim_with_spec["used_total"] <= 28,
+        f"26常规+2专长=28硬上限生效（无专长 {p_lim_no_spec['used_reg']}普+{p_lim_no_spec['used_spec']}专，带专长 {p_lim_with_spec['used_reg']}普+{p_lim_with_spec['used_spec']}专）",
+    )
 
     # 5) Qt 全 10 页离屏渲染与检索
     import core  # noqa: E402
@@ -206,6 +229,7 @@ try:
     check(w.page_anims.tbl.rowCount() >= 1, f"动作包页搜索 Curry 命中 {w.page_anims.tbl.rowCount()} 条")
     w.page_build_planner._select_plan(1)
     check(w.page_build_planner.tbl_detail.rowCount() == 21, "切换方案卡片刷新 21 项明细表正常")
+    check(w.page_build_planner.sp_reg_b.maximum() == 26, f"界面常规破冒器上限为 {w.page_build_planner.sp_reg_b.maximum()}（26+2=28）")
     from build_ui import AttributeBadgesDialog  # noqa: E402
     dlg = AttributeBadgesDialog(w, eng, "three_point", 74, 89, 99, [75] * 21)
     check(dlg.tbl.rowCount() == 6, f"点击属性弹出关联徽章卡点窗口正常（三分命中 {dlg.tbl.rowCount()} 枚）")

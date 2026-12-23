@@ -41,6 +41,10 @@ try:
     load_s = time.perf_counter() - t0
     check(load_s < 1.5, f"高速加载 2K27 编译缓存完成（{load_s:.3f}s）")
     check(len(eng.badges) == 53, f"真实 2K27 徽章数 = {len(eng.badges)}")
+    # 校验徽章累计代币售价（铜 < 银 < 金 < 名人堂，避免只取单档增量）
+    b_max = {b["key"]: b["token_cost"] for b in eng.evaluate_badges([99] * 21, 79)}
+    check(b_max["posterizer"] == 7 and b_max["aerial_wizard"] == 5 and b_max["handles_for_days"] == 6,
+          f"徽章累计代币售价正确（名人堂 隔扣达人={b_max['posterizer']} / 运球老手={b_max['handles_for_days']} / 空中作业={b_max['aerial_wizard']}）")
     check(len(eng.animations) == 2914, f"官方动作包数 = {len(eng.animations)}")
 
     # 1) 21/21 属性上限校验（参考体型） + 18 组跨身高实时热更 149/149 校验

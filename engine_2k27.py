@@ -817,7 +817,8 @@ class Engine2K27:
         return by_disc, int(np.sum(tot))
 
     def evaluate_badges(self, vec21, height_in):
-        """评测全部 53 枚 2K27 真实徽章的建模期解锁等级（铜/银/金/名人堂）及代币消耗"""
+        """评测全部 53 枚 2K27 真实徽章的建模期解锁等级（铜/银/金/名人堂）及累计装备代币售价"""
+        asc_tiers = ("bronze", "silver", "gold", "hall_of_fame")
         out = []
         for b in self.badges:
             h_ok = b["min_h"] <= height_in <= b["max_h"]
@@ -832,7 +833,11 @@ class Engine2K27:
                         tier_en = t_en
                         tier_cn = t_cn
                         tier_rank = 4 - idx
-                        cost = self.token_costs.get((b["id"], t_en, height_in), 0)
+                        # token_costs.json 存的是逐档升级增量（铜1~3 / 升银+2 / 升金+1 / 升名人堂+1），装备总价需逐档累加
+                        cost = sum(
+                            self.token_costs.get((b["id"], tk, height_in), 0)
+                            for tk in asc_tiers[:tier_rank]
+                        )
                         break
             out.append({
                 **b,

@@ -531,6 +531,311 @@ class PlanCard(QtWidgets.QFrame):
         super().mousePressEvent(event)
 
 
+# ---------------------------------------------------------------- NBA 2K27 原生风格：双栏斜切破冒规划面板
+class CapBreakerBoardWidget(QtWidgets.QWidget):
+    """仿 2K27 游戏内与网站的双栏平行四边形破冒规划面板（21 项一屏展示、学科色亮格、悬停看逐次跃升）"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._rows = []
+        self._hit_cells = []  # [(QPolygonF, tooltip_str, row_idx, cell_k)]
+        self._hover_key = None  # (row_idx, cell_k)
+        self.setMouseTracking(True)
+        self.setMinimumHeight(420)
+        self.setMinimumWidth(820)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+
+    def rowCount(self):
+        return len(self._rows)
+
+    def set_rows(self, rows):
+        self._rows = list(rows or [])
+        self._hover_key = None
+        self.update()
+
+    def leaveEvent(self, event):
+        if self._hover_key is not None:
+            self._hover_key = None
+            self.update()
+        QtWidgets.QToolTip.hideText()
+        super().leaveEvent(event)
+
+    def mouseMoveEvent(self, event):
+        pos = event.position() if hasattr(event, "position") else QtCore.QPointF(event.pos())
+        found = None
+        tip = ""
+        for poly, t_str, r_idx, c_k in self._hit_cells:
+            if poly.containsPoint(pos, QtCore.Qt.OddEvenFill):
+                found = (r_idx, c_k)
+                tip = t_str
+                break
+        if found != self._hover_key:
+            self._hover_key = found
+            self.update()
+        if found is not None and tip:
+            gp = event.globalPosition().toPoint() if hasattr(event, "globalPosition") else event.globalPos()
+            QtWidgets.QToolTip.showText(gp, tip, self)
+        else:
+            QtWidgets.QToolTip.hideText()
+        super().mouseMoveEvent(event)
+
+    @staticmethod
+    def _slant_poly(x, y, w, h, skew):
+        return QtGui.QPolygonF([
+            QtCore.QPointF(x, y),
+            QtCore.QPointF(x + w, y),
+            QtCore.QPointF(x + w + skew, y + h),
+            QtCore.QPointF(x + skew, y + h),
+        ])
+
+    def _layout_metrics(self):
+        W = max(820, self.width())
+        pad_x = 8
+        col_gap = 22
+        col_w = (W - pad_x * 2 - col_gap) / 2.0
+        # 右侧固定列宽：最终框(36) + 上限(24) + 目标(38) + 间距(14) = 112
+        cap_w = 24.0
+        tgt_w = 38.0
+        fin_w = 36.0
+        skew = 6.0
+        cb_gap = 3.0
+        # 5 格破冒总宽占比约 44%，属性+初始栏占剩余
+        rem = max(260.0, col_w - fin_w - cap_w - tgt_w - 18.0)
+        cb_tot = min(230.0, max(165.0, rem * 0.54))
+        cb_w = (cb_tot - cb_gap * 4.0) / 5.0
+        base_w = rem - cb_tot - 6.0
+        return pad_x, col_gap, col_w, base_w, cb_w, cb_gap, fin_w, cap_w, tgt_w, skew
+
+    def paintEvent(self, event):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        p.fillRect(self.rect(), QtGui.QColor("#0f1420"))
+
+        if not self._rows:
+            p.setPen(QtGui.QColor("#64748b"))
+            p.drawText(self.rect(), QtCore.Qt.AlignCenter, "点击「寻找最优多方向方案」生成 2K27 破冒规划图")
+            p.end()
+            return
+
+        pad_x, col_gap, col_w, base_w, cb_w, cb_gap, fin_w, cap_w, tgt_w, skew = self._layout_metrics()
+        self._hit_cells = []
+
+        # 顶部小提示
+        y_top = 4.0
+        f_hint = QtGui.QFont(self.font())
+        f_hint.setPointSize(8)
+        p.setFont(f_hint)
+        p.setPen(QtGui.QColor("#7c8da6"))
+        p.drawText(
+            QtCore.QRectF(pad_x, y_top, self.width() - pad_x * 2, 16),
+            QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter,
+            "按初始值建号 · 亮色斜格 = 已投入破冒 · 暗色斜格 = 继续投入收益 · 悬停任意斜格可查看逐次跳变",
+        )
+
+        # 左栏：终结(0..4) / 投篮(5..7) / 组织(8..10)；右栏：防守(11..14) / 篮板(15..16) / 体格(17..20)
+        left_rows = list(enumerate(self._rows[:11]))
+        right_rows = [(i + 11, r) for i, r in enumerate(self._rows[11:])]
+
+        hdr_y = 22.0
+        row_start_y = 44.0
+        row_h = 26.0
+        row_gap = 5.0
+        grp_gap = 9.0
+
+        f_hdr = QtGui.QFont(self.font())
+        f_hdr.setPointSize(8)
+        f_hdr.setBold(True)
+
+        f_name = QtGui.QFont(self.font())
+        f_name.setPointSize(9)
+        f_name.setBold(True)
+
+        f_num = QtGui.QFont(self.font())
+        f_num.setPointSize(10)
+        f_num.setBold(True)
+
+        f_tag = QtGui.QFont(self.font())
+        f_tag.setPointSize(8)
+        f_tag.setBold(True)
+
+        f_cb = QtGui.QFont(self.font())
+        f_cb.setPointSize(9)
+        f_cb.setBold(True)
+
+        f_small = QtGui.QFont(self.font())
+        f_small.setPointSize(9)
+
+        for col_idx, col_rows in enumerate((left_rows, right_rows)):
+            x0 = pad_x + col_idx * (col_w + col_gap)
+            x_cb0 = x0 + base_w + 5.0
+            x_fin = x_cb0 + 5.0 * cb_w + 4.0 * cb_gap + 5.0
+            x_cap = x_fin + fin_w + skew + 4.0
+            x_tgt = x_cap + cap_w + 2.0
+
+            # 表头
+            p.setFont(f_hdr)
+            p.setPen(QtGui.QColor("#7c8da6"))
+            p.drawText(QtCore.QRectF(x0 + 6, hdr_y, 50, 18), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter, "属性")
+            p.drawText(QtCore.QRectF(x0 + base_w - 34, hdr_y, 34, 18), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, "初始")
+            p.drawText(QtCore.QRectF(x_cb0, hdr_y, 5 * cb_w + 4 * cb_gap, 18), QtCore.Qt.AlignCenter, "破冒增益")
+            p.drawText(QtCore.QRectF(x_fin, hdr_y, fin_w + skew, 18), QtCore.Qt.AlignCenter, "最终")
+            p.drawText(QtCore.QRectF(x_cap, hdr_y, cap_w, 18), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, "上限")
+            p.drawText(QtCore.QRectF(x_tgt, hdr_y, tgt_w, 18), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, "目标")
+
+            y = row_start_y
+            prev_cat = None
+            for r_idx, it in col_rows:
+                cat = it["category"]
+                if prev_cat is not None and cat != prev_cat:
+                    y += grp_gap
+                prev_cat = cat
+
+                col_hex = CAT_COLORS.get(cat, "#60a5fa")
+                accent = QtGui.QColor(col_hex)
+                total_b = int(it["total_b"])
+                base_v = int(it["base"])
+                fin_v = int(it["final"])
+                cap_v = int(it["cap"])
+                prev5 = it["preview5"]
+
+                # 1) 左侧属性 + 初始值框（右端斜切与破冒格衔接）
+                base_poly = QtGui.QPolygonF([
+                    QtCore.QPointF(x0, y),
+                    QtCore.QPointF(x0 + base_w, y),
+                    QtCore.QPointF(x0 + base_w + skew, y + row_h),
+                    QtCore.QPointF(x0, y + row_h),
+                ])
+                grad = QtGui.QLinearGradient(x0, y, x0 + base_w, y)
+                c_l = QtGui.QColor(accent)
+                c_l.setAlpha(48 if total_b > 0 else 28)
+                c_r = QtGui.QColor(accent)
+                c_r.setAlpha(18 if total_b > 0 else 10)
+                grad.setColorAt(0.0, c_l)
+                grad.setColorAt(1.0, c_r)
+                border_c = QtGui.QColor(accent)
+                border_c.setAlpha(200 if total_b > 0 else 115)
+                p.setBrush(grad)
+                p.setPen(QtGui.QPen(border_c, 1.2 if total_b > 0 else 1.0))
+                p.drawPolygon(base_poly)
+
+                # 属性名
+                p.setFont(f_name)
+                p.setPen(QtGui.QColor("#f1f5f9"))
+                p.drawText(
+                    QtCore.QRectF(x0 + 8, y, base_w - 58, row_h),
+                    QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter,
+                    it["name"],
+                )
+
+                # 已投破冒个数标签（如 "5个" 或 "3普+2专"）
+                if total_b > 0:
+                    b_tag = f"{it['reg_b']}+{it['spec_b']}专" if it["spec_b"] else f"{total_b}个"
+                    p.setFont(f_tag)
+                    p.setPen(accent)
+                    p.drawText(
+                        QtCore.QRectF(x0 + base_w - 70, y, 36, row_h),
+                        QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter,
+                        b_tag,
+                    )
+
+                # 初始值数字
+                p.setFont(f_num)
+                p.setPen(QtGui.QColor("#ffffff"))
+                p.drawText(
+                    QtCore.QRectF(x0 + base_w - 30, y, 28, row_h),
+                    QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter,
+                    str(base_v),
+                )
+
+                # 2) 5 个平行四边形破冒增益格
+                running_v = base_v
+                for k in range(5):
+                    cx = x_cb0 + k * (cb_w + cb_gap)
+                    poly = self._slant_poly(cx, y, cb_w, row_h, skew)
+                    cell_txt = prev5[k] if k < len(prev5) else "🔒"
+                    is_locked = (cell_txt == "🔒")
+                    is_applied = (k < total_b) and not is_locked
+                    is_hover = (self._hover_key == (r_idx, k))
+
+                    if is_locked:
+                        tip = f"{it['name']} · 第 {k+1} 格：已达上限 {cap_v}（无法继续破冒）"
+                    else:
+                        g_int = int(cell_txt.replace("+", ""))
+                        nxt_v = min(cap_v, running_v + g_int)
+                        st_txt = "已投入" if is_applied else "继续投入收益"
+                        tip = f"{it['name']} · 第 {k+1} 个破冒（{st_txt}）：{running_v} → {nxt_v} ({cell_txt})"
+                        running_v = nxt_v
+                    self._hit_cells.append((poly, tip, r_idx, k))
+
+                    if is_applied:
+                        fill_c = QtGui.QColor(accent)
+                        if is_hover:
+                            fill_c = fill_c.lighter(115)
+                        p.setBrush(fill_c)
+                        p.setPen(QtGui.QPen(QtGui.QColor("#ffffff") if is_hover else fill_c.lighter(120), 1.4 if is_hover else 1.0))
+                        p.drawPolygon(poly)
+                        p.setFont(f_cb)
+                        p.setPen(QtGui.QColor("#0b1220"))
+                        p.drawText(QtCore.QRectF(cx + skew * 0.45, y, cb_w, row_h), QtCore.Qt.AlignCenter, cell_txt)
+                    elif is_locked:
+                        p.setBrush(QtGui.QColor("#111723"))
+                        p.setPen(QtGui.QPen(QtGui.QColor("#334155") if is_hover else QtGui.QColor("#1e273a"), 1.0))
+                        p.drawPolygon(poly)
+                        # 手绘精致矢量小锁图标（避免 Windows 彩色 emoji 违和）
+                        lcx = cx + skew * 0.5 + cb_w * 0.5
+                        lcy = y + row_h * 0.5 + 1.5
+                        lock_col = QtGui.QColor("#64748b" if is_hover else "#475569")
+                        p.setPen(QtGui.QPen(lock_col, 1.3))
+                        p.setBrush(QtCore.Qt.NoBrush)
+                        p.drawArc(QtCore.QRectF(lcx - 3.2, lcy - 6.8, 6.4, 6.8), 0, 180 * 16)
+                        p.setBrush(lock_col)
+                        p.setPen(QtCore.Qt.NoPen)
+                        p.drawRoundedRect(QtCore.QRectF(lcx - 4.4, lcy - 2.6, 8.8, 6.8), 1.5, 1.5)
+                    else:
+                        p.setBrush(QtGui.QColor("#1b2538") if is_hover else QtGui.QColor("#151d2c"))
+                        p.setPen(QtGui.QPen(accent if is_hover else QtGui.QColor("#2a354b"), 1.2 if is_hover else 1.0))
+                        p.drawPolygon(poly)
+                        p.setFont(f_cb)
+                        p.setPen(QtGui.QColor("#f8fafc") if is_hover else QtGui.QColor("#cbd5e1"))
+                        p.drawText(QtCore.QRectF(cx + skew * 0.45, y, cb_w, row_h), QtCore.Qt.AlignCenter, cell_txt)
+
+                # 3) 最终值斜切框
+                fin_poly = self._slant_poly(x_fin, y, fin_w, row_h, skew)
+                f_bg = QtGui.QColor(accent)
+                f_bg.setAlpha(65 if total_b > 0 else 20)
+                f_bd = QtGui.QColor(accent)
+                f_bd.setAlpha(235 if total_b > 0 else 130)
+                p.setBrush(f_bg)
+                p.setPen(QtGui.QPen(f_bd, 1.4 if total_b > 0 else 1.0))
+                p.drawPolygon(fin_poly)
+                p.setFont(f_num)
+                p.setPen(QtGui.QColor("#ffffff"))
+                p.drawText(QtCore.QRectF(x_fin + skew * 0.45, y, fin_w, row_h), QtCore.Qt.AlignCenter, str(fin_v))
+
+                # 4) 上限值
+                p.setFont(f_small)
+                p.setPen(QtGui.QColor("#8b95a8"))
+                p.drawText(QtCore.QRectF(x_cap, y, cap_w, row_h), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, str(cap_v))
+
+                # 5) 目标值（带绿勾或 —）
+                if it["target"] is None:
+                    p.setPen(QtGui.QColor("#475569"))
+                    p.drawText(QtCore.QRectF(x_tgt, y, tgt_w, row_h), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, "—")
+                else:
+                    p.setFont(f_tag)
+                    met = fin_v >= int(it["target"])
+                    p.setPen(QtGui.QColor("#4ade80" if met else "#f87171"))
+                    p.drawText(
+                        QtCore.QRectF(x_tgt, y, tgt_w, row_h),
+                        QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter,
+                        f"{it['target']}{'✓' if met else '!'}",
+                    )
+
+                y += row_h + row_gap
+
+        p.end()
+
+
 # ---------------------------------------------------------------- 点击属性弹出：关联徽章 / 隔扣包 / 主宰 全维度卡点
 class AttributeBadgesDialog(QtWidgets.QDialog):
     def __init__(self, parent, eng, attr_key, height_in, cur_val, cap, vec21, on_apply_value=None):
@@ -1410,14 +1715,7 @@ class BuildPlannerPage(QtWidgets.QWidget):
         )
         l3.addWidget(self.lbl_plan_delta)
 
-        self.tbl_detail = QtWidgets.QTableWidget(0, 8)
-        self.tbl_detail.setHorizontalHeaderLabels(
-            ["分类", "属性", "基础值", "最终值", "破冒数", "上限", "目标", "5 破冒预览"]
-        )
-        self.tbl_detail.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeToContents)
-        self.tbl_detail.horizontalHeader().setSectionResizeMode(7, QtWidgets.QHeaderView.Stretch)
-        self.tbl_detail.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
-        self.tbl_detail.setMinimumHeight(420)
+        self.tbl_detail = CapBreakerBoardWidget()
         l3.addWidget(self.tbl_detail)
 
         self.lbl_badges_list = QtWidgets.QLabel("")
@@ -2086,29 +2384,7 @@ class BuildPlannerPage(QtWidgets.QWidget):
             )
 
         rows = p["rows"]
-        self.tbl_detail.setUpdatesEnabled(False)
-        self.tbl_detail.setRowCount(len(rows))
-        for r, it in enumerate(rows):
-            b_txt = "-" if it["total_b"] == 0 else (
-                f"{it['reg_b']}普+{it['spec_b']}专" if it["spec_b"] else f"{it['reg_b']}个"
-            )
-            t_txt = "—" if it["target"] is None else f"{it['target']}✓"
-            p5_txt = "  ".join(it["preview5"])
-            vals = [
-                it["category"], it["name"], str(it["base"]), str(it["final"]),
-                b_txt, str(it["cap"]), t_txt, p5_txt,
-            ]
-            for c, v in enumerate(vals):
-                cell = QtWidgets.QTableWidgetItem(v)
-                cell.setTextAlignment(QtCore.Qt.AlignCenter if c < 7 else QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft)
-                if c == 0:
-                    cell.setForeground(QtGui.QColor(CAT_COLORS.get(v, "#e2e8f0")))
-                elif c == 3 and it["total_b"] > 0:
-                    cell.setForeground(QtGui.QColor("#22c55e"))
-                elif c == 7:
-                    cell.setForeground(QtGui.QColor("#fbbf24"))
-                self.tbl_detail.setItem(r, c, cell)
-        self.tbl_detail.setUpdatesEnabled(True)
+        self.tbl_detail.set_rows(rows)
 
         by_cat = {c: [] for c in CATEGORIES}
         for b in p["badges"]:

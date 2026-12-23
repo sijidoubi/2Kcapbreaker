@@ -907,36 +907,53 @@ class Engine2K27:
             })
         return out
 
-    def attr_thresholds(self, attr_key, height_in, cap):
-        """返回某属性在当前身高与上限下的三类刻度值（用于滑条竖线绘制与悬停提示）"""
+    def attr_threshold_details(self, attr_key, height_in, cap):
+        """返回某属性在当前身高与上限下的详细门槛映射（含徽章名+档位、隔扣包名、主宰名，用于滑条高亮与悬浮卡）"""
         idx = ATTR_IDX[attr_key]
-        badge_ticks = set()
+        tier_rank_map = {"bronze": (1, "铜"), "silver": (2, "银"), "gold": (3, "金"), "hall_of_fame": (4, "名人堂")}
+        badge_map = {}  # val -> {"max_rank": int, "max_tier": str, "items": [(rank, label)]}
         for b in self.badges:
             if not (b["min_h"] <= height_in <= b["max_h"]):
                 continue
-            for t_en, _ in TIER_ORDER:
+            for t_en, _t_cn in TIER_ORDER:
+                rk, t_cn = tier_rank_map[t_en]
                 for r in b["tiers"].get(t_en) or []:
                     if r["attribute"] == idx and 25 <= r["minimum"] <= cap and r["minimum"] < 100:
-                        badge_ticks.add(int(r["minimum"]))
+                        v = int(r["minimum"])
+                        rec = badge_map.setdefault(v, {"max_rank": 0, "max_tier": "铜", "items": []})
+                        label = f"{b['cn']} · {t_cn}"
+                        if (rk, label) not in rec["items"]:
+                            rec["items"].append((rk, label))
+                        if rk > rec["max_rank"]:
+                            rec["max_rank"] = rk
+                            rec["max_tier"] = t_cn
+        for rec in badge_map.values():
+            rec["items"].sort(key=lambda x: -x[0])
+            rec["labels"] = [x[1] for x in rec["items"]]
 
-        dunk_ticks = set()
+        dunk_map = {}  # val -> [name, ...]
         for a in self.contact_dunks():
             if not size_allowed(a["allowed_sizes"], height_in):
                 continue
             for a_idx, mn in a["reqs"]:
                 if a_idx == idx and 25 <= mn <= cap:
-                    dunk_ticks.add(int(mn))
+                    dunk_map.setdefault(int(mn), []).append(a["name"].split(" (")[0])
 
-        takeover_ticks = set()
+        tk_map = {}  # val -> [name, ...]
         for tk in TAKEOVERS_2K27:
             for a_idx, mn in tk["reqs"]:
                 if a_idx == idx and 25 <= mn <= cap:
-                    takeover_ticks.add(int(mn))
+                    tk_map.setdefault(int(mn), []).append(tk["cn"])
 
+        return {"badge": badge_map, "dunk": dunk_map, "takeover": tk_map}
+
+    def attr_thresholds(self, attr_key, height_in, cap):
+        """返回某属性在当前身高与上限下的三类刻度值（用于滑条竖线绘制与悬停提示）"""
+        det = self.attr_threshold_details(attr_key, height_in, cap)
         return {
-            "badge": sorted(badge_ticks),
-            "dunk": sorted(dunk_ticks),
-            "takeover": sorted(takeover_ticks),
+            "badge": sorted(det["badge"].keys()),
+            "dunk": sorted(det["dunk"].keys()),
+            "takeover": sorted(det["takeover"].keys()),
         }
 
     def smart_recommend_attr(self, attr_key, height_in, cap, pos="ANY"):

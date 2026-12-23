@@ -99,74 +99,355 @@ class _NoWheelFilter(QtCore.QObject):
         return super().eventFilter(obj, event)
 
 
-class TickSlider(QtWidgets.QSlider):
-    """带门槛刻度竖线的水平滑条：上方蓝/绿=徽章，下方橙=隔扣包，下方紫=主宰"""
+class _TickBubble(QtWidgets.QFrame):
+    """悬浮在滑条刻度上方的深色卡片（类似网站：显示 徽章/隔扣包/主宰 + 名称 + 差 X 点）"""
+    _inst = None
 
-    def __init__(self, orientation=QtCore.Qt.Horizontal, parent=None):
+    @classmethod
+    def instance(cls):
+        if cls._inst is None:
+            cls._inst = cls()
+        return cls._inst
+
+    def __init__(self):
+        super().__init__(
+            None,
+            QtCore.Qt.ToolTip | QtCore.Qt.FramelessWindowHint | QtCore.Qt.WindowStaysOnTopHint,
+        )
+        self.setAttribute(QtCore.Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
+        self.setStyleSheet(
+            "_TickBubble { background-color: #0b1220; border: 1px solid #334a6e; border-radius: 10px; }"
+        )
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(13, 9, 13, 9)
+        lay.setSpacing(4)
+
+        self.lbl_main = QtWidgets.QLabel("")
+        self.lbl_main.setStyleSheet("color: #f8fafc; font-size: 13px; background: transparent; border: none;")
+        self.lbl_main.setTextFormat(QtCore.Qt.RichText)
+        lay.addWidget(self.lbl_main)
+
+        self.lbl_detail = QtWidgets.QLabel("")
+        self.lbl_detail.setStyleSheet("color: #cbd5e1; font-size: 11px; background: transparent; border: none;")
+        self.lbl_detail.setWordWrap(True)
+        self.lbl_detail.setMaximumWidth(340)
+        lay.addWidget(self.lbl_detail)
+
+        self.lbl_sub = QtWidgets.QLabel("仅比较本项，点击刻度直接吸附 · 点击属性名查看完整条件")
+        self.lbl_sub.setStyleSheet("color: #7c8da6; font-size: 11px; background: transparent; border: none;")
+        lay.addWidget(self.lbl_sub)
+
+    def show_for(self, slider, global_x, global_y, kind, tick_val, labels, cur_val):
+        tag_map = {
+            "badge": ("徽章", "#f59e0b"),
+            "dunk": ("隔扣包", "#f97316"),
+            "takeover": ("主宰", "#c084fc"),
+        }
+        tag_txt, tag_col = tag_map.get(kind, ("门槛", "#38bdf8"))
+        head_name = labels[0] if labels else ""
+        if len(labels) > 1:
+            head_name = f"{head_name} 等{len(labels)}项"
+
+        cur_eff = cur_val if cur_val >= 25 else 25
+        if cur_val <= 24:
+            delta_html = f"<span style='color:#38bdf8;font-weight:700;'>{tick_val} · 点击吸附</span>"
+        elif cur_eff >= tick_val:
+            delta_html = f"<span style='color:#4ade80;font-weight:700;'>{tick_val} · 已达标 ✓</span>"
+        else:
+            delta_html = f"<span style='color:#4ade80;font-weight:700;'>{tick_val} · 差{tick_val - cur_eff}点</span>"
+
+        self.lbl_main.setText(
+            f"<span style='color:{tag_col};font-weight:700;'>{tag_txt}</span>"
+            f"&nbsp;&nbsp;<b>{head_name}</b>&nbsp;&nbsp;{delta_html}"
+        )
+        if len(labels) > 1:
+            self.lbl_detail.setText("含：" + "、".join(labels[:5]) + ("…" if len(labels) > 5 else ""))
+            self.lbl_detail.setVisible(True)
+        else:
+            self.lbl_detail.setVisible(False)
+
+        self.adjustSize()
+        x = int(global_x - self.width() // 2)
+        y = int(global_y - self.height() - 10)
+        scr = QtGui.QGuiApplication.screenAt(QtCore.QPoint(int(global_x), int(global_y)))
+        if scr is not None:
+            geo = scr.availableGeometry()
+            x = max(geo.left() + 6, min(geo.right() - self.width() - 6, x))
+            if y < geo.top() + 6:
+                y = int(global_y + 30)
+        self.move(x, y)
+        if not self.isVisible():
+            self.show()
+
+
+class TickSlider(QtWidgets.QSlider):
+    """高颜值暗色滑条 + 分档位彩色刻度竖线 + 悬停/拖动浮窗提示 + 点击刻度吸附"""
+
+    def __init__(self, orientation=QtCore.Qt.Horizontal, accent_color="#3b82f6", parent=None):
         super().__init__(orientation, parent)
+        self._accent = QtGui.QColor(accent_color)
         self._ticks = {"badge": [], "dunk": [], "takeover": []}
-        self.setMinimumHeight(26)
+        self._details = {"badge": {}, "dunk": {}, "takeover": {}}
+        self._hover_tick = None  # (kind, val) or None
+        self._dragging = False
+        self._hovering = False
+        self.setMinimumHeight(30)
+        self.setMouseTracking(True)
+        self.setCursor(QtCore.Qt.PointingHandCursor)
+
+    def set_tick_details(self, details_dict):
+        self._details = details_dict or {"badge": {}, "dunk": {}, "takeover": {}}
+        self._ticks = {
+            "badge": sorted(self._details.get("badge", {}).keys()),
+            "dunk": sorted(self._details.get("dunk", {}).keys()),
+            "takeover": sorted(self._details.get("takeover", {}).keys()),
+        }
+        self._hover_tick = None
+        self.update()
 
     def set_ticks(self, ticks_dict):
         self._ticks = ticks_dict or {"badge": [], "dunk": [], "takeover": []}
-        parts = []
-        if self._ticks.get("badge"):
-            parts.append("徽章刻度：" + " / ".join(str(x) for x in self._ticks["badge"]))
-        if self._ticks.get("dunk"):
-            parts.append("隔扣包刻度：" + " / ".join(str(x) for x in self._ticks["dunk"]))
-        if self._ticks.get("takeover"):
-            parts.append("主宰刻度：" + " / ".join(str(x) for x in self._ticks["takeover"]))
-        self.setToolTip("\n".join(parts) if parts else "当前体型无关联门槛刻度")
         self.update()
 
+    def _track_geom(self):
+        pad = 9
+        w = max(2, self.width() - pad * 2)
+        cy = self.height() // 2 + 1
+        return pad, w, cy
+
+    def _val_to_x(self, val):
+        mn, mx = self.minimum(), self.maximum()
+        pad, w, _ = self._track_geom()
+        if mx <= mn:
+            return pad
+        ratio = max(0.0, min(1.0, (val - mn) / float(mx - mn)))
+        return int(round(pad + ratio * w))
+
+    def _x_to_val(self, x):
+        mn, mx = self.minimum(), self.maximum()
+        pad, w, _ = self._track_geom()
+        if mx <= mn or w <= 0:
+            return mn
+        ratio = max(0.0, min(1.0, (x - pad) / float(w)))
+        return int(round(mn + ratio * (mx - mn)))
+
+    def _find_tick_at_pos(self, pos, tol_px=8):
+        _, _, cy = self._track_geom()
+        px, py = pos.x(), pos.y()
+        # 上半区优先徽章，下半区优先隔扣包/主宰
+        order = ("badge", "dunk", "takeover") if py <= cy + 2 else ("dunk", "takeover", "badge")
+        best = None
+        best_dist = tol_px + 1
+        for kind in order:
+            for v in self._ticks.get(kind, []):
+                if not (self.minimum() <= v <= self.maximum()):
+                    continue
+                tx = self._val_to_x(v)
+                d = abs(px - tx)
+                if d < best_dist:
+                    best_dist = d
+                    best = (kind, v)
+            if best is not None and best_dist <= 5:
+                return best
+        return best
+
+    def _find_drag_tick(self, cur_val):
+        """拖动时：优先匹配刚好踩中或前方 1~2 点内的门槛（如 89 时高亮 90 · 差1点）"""
+        if cur_val <= 24:
+            return None
+        candidates = []
+        for prio, kind in enumerate(("badge", "dunk", "takeover")):
+            for v in self._ticks.get(kind, []):
+                diff = v - cur_val
+                if 0 <= diff <= 2:
+                    candidates.append((diff, prio, kind, v))
+                elif -1 <= diff < 0:
+                    candidates.append((3, prio, kind, v))
+        if not candidates:
+            return None
+        candidates.sort()
+        _, _, kind, v = candidates[0]
+        return (kind, v)
+
+    def _labels_for_tick(self, kind, val):
+        d = self._details.get(kind, {}).get(val)
+        if not d:
+            return [f"门槛 {val}"]
+        if kind == "badge":
+            return d.get("labels", [f"徽章 {val}"])
+        return list(d)
+
+    def _show_bubble_for(self, tick_tuple):
+        if tick_tuple is None:
+            _TickBubble.instance().hide()
+            return
+        kind, val = tick_tuple
+        tx = self._val_to_x(val)
+        gp = self.mapToGlobal(QtCore.QPoint(tx, 2))
+        labels = self._labels_for_tick(kind, val)
+        _TickBubble.instance().show_for(self, gp.x(), gp.y(), kind, val, labels, self.value())
+
+    def enterEvent(self, event):
+        self._hovering = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hovering = False
+        if not self._dragging:
+            self._hover_tick = None
+            _TickBubble.instance().hide()
+        self.update()
+        super().leaveEvent(event)
+
+    def mouseMoveEvent(self, event):
+        pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
+        if self._dragging:
+            v = self._x_to_val(pos.x())
+            if v != self.value():
+                self.setValue(v)
+            hit = self._find_drag_tick(self.value())
+            self._hover_tick = hit
+            self._show_bubble_for(hit)
+            self.update()
+            event.accept()
+            return
+
+        hit = self._find_tick_at_pos(pos, tol_px=8)
+        if hit != self._hover_tick:
+            self._hover_tick = hit
+            self.update()
+        if hit is not None:
+            self._show_bubble_for(hit)
+        else:
+            _TickBubble.instance().hide()
+        event.accept()
+
+    def mousePressEvent(self, event):
+        if event.button() == QtCore.Qt.LeftButton:
+            pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
+            _, _, cy = self._track_geom()
+            # 点在上下刻度带且命中刻度 -> 直接吸附到该精准门槛值！
+            hit = self._find_tick_at_pos(pos, tol_px=6)
+            if hit is not None and abs(pos.y() - cy) >= 4:
+                self._hover_tick = hit
+                self.setValue(hit[1])
+                self._show_bubble_for(hit)
+                self.update()
+                event.accept()
+                return
+            self._dragging = True
+            v = self._x_to_val(pos.x())
+            self.setValue(v)
+            drag_hit = self._find_drag_tick(self.value())
+            self._hover_tick = drag_hit
+            self._show_bubble_for(drag_hit)
+            self.update()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._dragging and event.button() == QtCore.Qt.LeftButton:
+            self._dragging = False
+            pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
+            hit = self._find_tick_at_pos(pos, tol_px=8) if self.rect().contains(pos) else None
+            self._hover_tick = hit
+            if hit is not None:
+                self._show_bubble_for(hit)
+            else:
+                _TickBubble.instance().hide()
+            self.update()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
     def paintEvent(self, event):
-        super().paintEvent(event)
         mn, mx = self.minimum(), self.maximum()
         if mx <= mn:
             return
-        opt = QtWidgets.QStyleOptionSlider()
-        self.initStyleOption(opt)
-        groove = self.style().subControlRect(
-            QtWidgets.QStyle.CC_Slider, opt, QtWidgets.QStyle.SC_SliderGroove, self
-        )
-        handle = self.style().subControlRect(
-            QtWidgets.QStyle.CC_Slider, opt, QtWidgets.QStyle.SC_SliderHandle, self
-        )
-        if groove.width() <= 4:
-            return
-
-        half_h = handle.width() // 2
-        span = max(1, groove.width() - handle.width())
-        x0 = groove.x() + half_h
+        pad, w, cy = self._track_geom()
         cur = self.value()
+        hx = self._val_to_x(cur)
 
         p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+
+        # 1) 轨道底条（暗色圆角胶囊）
+        track_h = 6
+        track_rect = QtCore.QRectF(pad, cy - track_h / 2.0, w, track_h)
+        p.setPen(QtCore.Qt.NoPen)
+        p.setBrush(QtGui.QColor("#232d42"))
+        p.drawRoundedRect(track_rect, 3.0, 3.0)
+
+        # 2) 已填充进度条（学科主题色，留空 24 时不填充）
+        if cur >= 25 and hx > pad:
+            fill_rect = QtCore.QRectF(pad, cy - track_h / 2.0, hx - pad, track_h)
+            p.setBrush(self._accent)
+            p.drawRoundedRect(fill_rect, 3.0, 3.0)
+
+        # 3) 上方徽章刻度竖线（按 铜/银/金/名人堂 着色，悬停或拖拽命中时拉高加粗发光）
         p.setRenderHint(QtGui.QPainter.Antialiasing, False)
-
-        # 上方刻度：徽章门槛（已达标亮绿，未达标天蓝）
-        y_top0 = max(1, groove.top() - 6)
-        y_top1 = max(y_top0 + 2, groove.top() - 1)
+        badge_det = self._details.get("badge", {})
         for v in self._ticks.get("badge", []):
-            if mn <= v <= mx:
-                pos = x0 + QtWidgets.QStyle.sliderPositionFromValue(mn, mx, v, span)
-                col = QtGui.QColor("#22c55e" if cur >= v else "#38bdf8")
-                p.setPen(QtGui.QPen(col, 2))
-                p.drawLine(pos, y_top0, pos, y_top1)
+            if not (mn <= v <= mx):
+                continue
+            tx = self._val_to_x(v)
+            is_hi = (self._hover_tick == ("badge", v))
+            tier_cn = badge_det.get(v, {}).get("max_tier", "铜")
+            base_col = QtGui.QColor(TIER_COLORS.get(tier_cn, "#38bdf8"))
+            if cur >= v and not is_hi:
+                base_col.setAlpha(235)
+            elif not is_hi:
+                base_col.setAlpha(155)
+            h_tick = 10 if is_hi else 5
+            pen_w = 3 if is_hi else 2
+            y1 = cy - 4
+            y0 = max(1, y1 - h_tick)
+            p.setPen(QtGui.QPen(QtGui.QColor("#fbbf24") if is_hi else base_col, pen_w))
+            p.drawLine(tx, y0, tx, y1)
 
-        # 下方刻度：隔扣包（橙）与主宰（紫）
-        y_bot0 = min(self.height() - 3, groove.bottom() + 2)
-        y_bot1 = min(self.height() - 1, groove.bottom() + 7)
+        # 4) 下方隔扣包（橙）与主宰（紫）刻度竖线
         for v in self._ticks.get("dunk", []):
-            if mn <= v <= mx:
-                pos = x0 + QtWidgets.QStyle.sliderPositionFromValue(mn, mx, v, span)
-                p.setPen(QtGui.QPen(QtGui.QColor("#f97316"), 2))
-                p.drawLine(pos, y_bot0, pos, y_bot1)
+            if not (mn <= v <= mx):
+                continue
+            tx = self._val_to_x(v)
+            is_hi = (self._hover_tick == ("dunk", v))
+            col = QtGui.QColor("#fb923c" if is_hi else "#f97316")
+            if not is_hi and cur < v:
+                col.setAlpha(175)
+            y0 = cy + 5
+            y1 = min(self.height() - 1, y0 + (8 if is_hi else 4))
+            p.setPen(QtGui.QPen(col, 3 if is_hi else 2))
+            p.drawLine(tx, y0, tx, y1)
+
         for v in self._ticks.get("takeover", []):
-            if mn <= v <= mx:
-                pos = x0 + QtWidgets.QStyle.sliderPositionFromValue(mn, mx, v, span)
-                offset = 2 if v in self._ticks.get("dunk", []) else 0
-                p.setPen(QtGui.QPen(QtGui.QColor("#c084fc"), 2))
-                p.drawLine(pos + offset, y_bot0, pos + offset, y_bot1)
+            if not (mn <= v <= mx):
+                continue
+            tx = self._val_to_x(v) + (2 if v in self._ticks.get("dunk", []) else 0)
+            is_hi = (self._hover_tick == ("takeover", v))
+            col = QtGui.QColor("#e879f9" if is_hi else "#a855f7")
+            if not is_hi and cur < v:
+                col.setAlpha(175)
+            y0 = cy + 5
+            y1 = min(self.height() - 1, y0 + (8 if is_hi else 4))
+            p.setPen(QtGui.QPen(col, 3 if is_hi else 2))
+            p.drawLine(tx, y0, tx, y1)
+
+        # 5) 圆形滑块手柄（白芯 + 学科主题色外环，无难看虚线焦点框）
+        p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+        r = 7.0 if (self._dragging or self._hovering) else 6.0
+        if self._dragging or self._hovering:
+            glow = QtGui.QColor(self._accent)
+            glow.setAlpha(70)
+            p.setPen(QtCore.Qt.NoPen)
+            p.setBrush(glow)
+            p.drawEllipse(QtCore.QPointF(hx, cy), r + 3.5, r + 3.5)
+        ring_col = self._accent if cur >= 25 else QtGui.QColor("#64748b")
+        p.setPen(QtGui.QPen(ring_col, 2.5))
+        p.setBrush(QtGui.QColor("#f8fafc"))
+        p.drawEllipse(QtCore.QPointF(hx, cy), r, r)
         p.end()
 
 
@@ -898,9 +1179,9 @@ class BuildPlannerPage(QtWidgets.QWidget):
         l2.addLayout(h2)
 
         legend2 = QtWidgets.QLabel(
-            "留空 “—” 自由分配 ｜ 点击属性名查 <b>徽章 / 隔扣包 / 主宰</b> 卡点 ｜ "
-            "<span style='color:#38bdf8;'>✦ 帮填单项</span> · <span style='color:#f59e0b;'>↶ 撤销</span> ｜ "
-            "滑条刻度：<span style='color:#38bdf8;'>上蓝=徽章</span> · <span style='color:#22c55e;'>上绿=已达</span> · "
+            "留空 “—” 自由分配 ｜ <b>悬停/拖动滑条刻度</b>显示悬浮卡点提示，<b>点击刻度直接吸附</b> ｜ "
+            "刻度上方=徽章（<span style='color:#d97706;'>铜</span>/<span style='color:#cbd5e1;'>银</span>/"
+            "<span style='color:#f59e0b;'>金</span>/<span style='color:#c084fc;'>名人堂</span>）· "
             "<span style='color:#f97316;'>下橙=隔扣包</span> · <span style='color:#c084fc;'>下紫=主宰</span>"
         )
         legend2.setStyleSheet("color: #94a3b8; font-size: 11px;")
@@ -970,7 +1251,7 @@ class BuildPlannerPage(QtWidgets.QWidget):
                 abtn.setCursor(QtCore.Qt.PointingHandCursor)
                 abtn.clicked.connect(lambda _=False, k=key: self._on_attr_assist_click(k))
 
-                sl = TickSlider(QtCore.Qt.Horizontal)
+                sl = TickSlider(QtCore.Qt.Horizontal, accent_color=CAT_COLORS[cat])
                 sl.setRange(24, 99)
                 sl.setValue(24)
 
@@ -1356,8 +1637,8 @@ class BuildPlannerPage(QtWidgets.QWidget):
             sp.blockSignals(False)
             sl.blockSignals(False)
 
-            # 更新滑条三类刻度竖线（徽章 / 隔扣包 / 主宰）
-            sl.set_ticks(self.eng.attr_thresholds(k, h, cap))
+            # 更新滑条三类刻度竖线与悬浮卡详情（徽章档位 / 隔扣包 / 主宰）
+            sl.set_tick_details(self.eng.attr_threshold_details(k, h, cap))
 
             # 上限变化 ↑ 提升 / ↓ 降低 实时绿红高亮
             cap_lbl = self.attr_caps[k]

@@ -186,10 +186,21 @@ try:
 
     bp = w.page_build_planner
     bp.show()
-    # 1) 滑条刻度 & 全维度 3 标签属性弹窗（切入扣篮同时关联徽章、隔扣包、主宰）
-    dd_ticks = bp.attr_sliders["driving_dunk"]._ticks
+    # 1) 滑条刻度、悬停/拖动悬浮卡 & 全维度 3 标签属性弹窗（切入扣篮同时关联徽章、隔扣包、主宰）
+    from build_ui import _TickBubble
+    dd_sl = bp.attr_sliders["driving_dunk"]
+    dd_ticks = dd_sl._ticks
     check(len(dd_ticks["badge"]) > 0 and len(dd_ticks["dunk"]) > 0 and len(dd_ticks["takeover"]) > 0,
           f"切入扣篮滑条三类刻度正常（徽章{len(dd_ticks['badge'])}/隔扣{len(dd_ticks['dunk'])}/主宰{len(dd_ticks['takeover'])}）")
+    cs_sl = bp.attr_sliders["close_shot"]
+    cs_sl.setValue(89)
+    drag_hit = cs_sl._find_drag_tick(89)
+    check(drag_hit == ("badge", 90), f"近距离投篮 89 时自动高亮前方卡点 90（命中 {drag_hit}）")
+    cs_sl._show_bubble_for(drag_hit)
+    bubble = _TickBubble.instance()
+    check(bubble.isVisible() and "90" in bubble.lbl_main.text() and "差1点" in bubble.lbl_main.text(),
+          "刻度悬浮卡正确显示 徽章名称 + 90 · 差1点")
+    bubble.hide()
     dd_dlg = AttributeBadgesDialog(bp, eng, "driving_dunk", 79, 89, 96, bp.active_vec_for_tables())
     check(dd_dlg.tabs.count() == 3 and dd_dlg.tbl.rowCount() >= 2 and dd_dlg.tbl_dunk.rowCount() >= 4 and dd_dlg.tbl_tk.rowCount() >= 1,
           "点击属性弹出 3 标签卡点窗口（徽章/隔扣包/主宰）正常")

@@ -21,8 +21,9 @@ config.ini
 profiles.json
 builds.json
 
-# Third-party raw dataset clone (app uses 97KB data_2k27_compiled.json.gz) & synthetic test video
+# Third-party raw dataset clone (app uses 97KB data_2k27_compiled.json.gz) & local custom badge icons
 data_2k27/
+badge_icons/
 tests/synthetic_meter.mp4
 
 # OS / IDE clutter

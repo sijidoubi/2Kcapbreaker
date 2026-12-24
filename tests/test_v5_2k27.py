@@ -229,7 +229,11 @@ try:
     check(w.page_anims.tbl.rowCount() >= 1, f"动作包页搜索 Curry 命中 {w.page_anims.tbl.rowCount()} 条")
     w.page_build_planner._select_plan(1)
     check(w.page_build_planner.tbl_detail.rowCount() == 21, "切换方案卡片刷新 21 项明细表正常")
-    from badge_wall_ui import BadgePillCard  # noqa: E402
+    from badge_wall_ui import BadgePillCard, _split_stem_tier  # noqa: E402
+    check(_split_stem_tier("off_ball_pest_hof") == ("offballpest", "名人堂")
+          and _split_stem_tier("无球跑位杀手_金") == ("无球跑位杀手", "金")
+          and _split_stem_tier("posterizer", folder_tier="银") == ("posterizer", "银"),
+          "外置 4 档原图文件名与子目录解析正确")
     bw = w.page_build_planner.badge_wall
     bw_cards = bw.findChildren(BadgePillCard)
     check(len(bw_cards) == w.page_build_planner.plans[1]["unlocked_badges_count"] and len(bw_cards) > 0,

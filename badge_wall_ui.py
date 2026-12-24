@@ -62,21 +62,36 @@ TIER_STYLES = {
 }
 
 
-# ---------------------------------------------------------------- 外部自定义图标热加载缓存
+# ---------------------------------------------------------------- 外部自定义 4 档原图热加载缓存
 _CUSTOM_ICON_CACHE = {}
 _CUSTOM_ICON_INDEX = None
+_QICON_CACHE = {}
+
+_TIER_ALIASES = {
+    "铜": ("bronze", "brz", "铜", "1"),
+    "银": ("silver", "slv", "银", "2"),
+    "金": ("gold", "gld", "金", "3"),
+    "名人堂": ("halloffame", "hall_of_fame", "hall-of-fame", "hof", "purple", "名人堂", "4"),
+}
+
+
+def primary_badge_icon_dir():
+    """返回用户放置游戏原图的首选目录（打包后在 ShotTimer.exe 同级 badge_icons\\）"""
+    if getattr(sys, "frozen", False):
+        return os.path.join(os.path.dirname(sys.executable), "badge_icons")
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "badge_icons")
 
 
 def _badge_icon_search_dirs():
-    dirs = []
+    dirs = [primary_badge_icon_dir()]
     if getattr(sys, "frozen", False):
-        dirs.append(os.path.join(os.path.dirname(sys.executable), "badge_icons"))
         meipass = getattr(sys, "_MEIPASS", None)
         if meipass:
             dirs.append(os.path.join(meipass, "badge_icons"))
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    dirs.append(os.path.join(base_dir, "badge_icons"))
-    dirs.append(os.path.join(base_dir, "data_2k27", "badge_icons"))
+    for d in (os.path.join(base_dir, "badge_icons"), os.path.join(base_dir, "data_2k27", "badge_icons")):
+        if d not in dirs:
+            dirs.append(d)
     return dirs
 
 
@@ -84,46 +99,200 @@ def _norm_icon_name(s):
     return "".join(ch for ch in (s or "").lower() if ch.isalnum() or "\u4e00" <= ch <= "\u9fff")
 
 
+def _detect_tier_from_token(tok):
+    nt = _norm_icon_name(tok)
+    if not nt:
+        return None
+    for tcn, aliases in _TIER_ALIASES.items():
+        for a in aliases:
+            if nt == _norm_icon_name(a):
+                return tcn
+    return None
+
+
+def _split_stem_tier(stem, folder_tier=None):
+    """解析文件名里的徽章名与等级，支持 posterizer_hof / gold_posterizer / 无球跑位杀手_名人堂 / 子目录分档"""
+    if folder_tier:
+        return _norm_icon_name(stem), folder_tier
+    low = stem.strip()
+    # 先尝试按分隔符拆后缀或前缀
+    for sep in ("_", "-", " ", "."):
+        if sep in low:
+            parts = [p for p in low.split(sep) if p]
+            if len(parts) >= 2:
+                # 检查尾 1~3 段（如 hall_of_fame）
+                for k in (3, 2, 1):
+                    if len(parts) > k:
+                        t = _detect_tier_from_token("_".join(parts[-k:]))
+                        if t:
+                            return _norm_icon_name("".join(parts[:-k])), t
+                # 检查首 1~3 段（如 gold_posterizer / hof_posterizer）
+                for k in (3, 2, 1):
+                    if len(parts) > k:
+                        t = _detect_tier_from_token("_".join(parts[:k]))
+                        if t:
+                            return _norm_icon_name("".join(parts[k:])), t
+    # 无分隔符时尝试识别中文后缀（如 隔扣达人名人堂 / 隔扣达人金）
+    for tcn in ("名人堂", "铜", "银", "金"):
+        if low.endswith(tcn) and len(low) > len(tcn):
+            return _norm_icon_name(low[:-len(tcn)]), tcn
+    return _norm_icon_name(low), None
+
+
 def _build_custom_icon_index():
+    """扫描 badge_icons/ 及子目录，建立 (norm_name, tier_cn_or_None) -> filepath 索引"""
     global _CUSTOM_ICON_INDEX
     idx = {}
     exts = (".png", ".webp", ".jpg", ".jpeg")
-    for d in _badge_icon_search_dirs():
-        if not os.path.isdir(d):
+    for root_d in _badge_icon_search_dirs():
+        if not os.path.isdir(root_d):
             continue
         try:
-            for fn in os.listdir(d):
-                low = fn.lower()
-                if not low.endswith(exts):
-                    continue
-                stem = os.path.splitext(fn)[0]
-                norm = _norm_icon_name(stem)
-                if norm and norm not in idx:
-                    idx[norm] = os.path.join(d, fn)
+            for cur_dir, _subdirs, files in os.walk(root_d):
+                rel = os.path.relpath(cur_dir, root_d)
+                folder_tier = None
+                if rel != ".":
+                    for seg in rel.replace("\\", "/").split("/"):
+                        t = _detect_tier_from_token(seg)
+                        if t:
+                            folder_tier = t
+                            break
+                for fn in files:
+                    if not fn.lower().endswith(exts):
+                        continue
+                    stem = os.path.splitext(fn)[0]
+                    norm_name, tier_cn = _split_stem_tier(stem, folder_tier=folder_tier)
+                    if not norm_name:
+                        continue
+                    fp = os.path.join(cur_dir, fn)
+                    key_pair = (norm_name, tier_cn)
+                    if key_pair not in idx:
+                        idx[key_pair] = fp
         except OSError:
             pass
     _CUSTOM_ICON_INDEX = idx
     return idx
 
 
-def get_custom_badge_pixmap(badge_key, cn_name="", en_name=""):
-    """如用户在 exe 同级 badge_icons/ 放置了自定义图片，按 key/英文名/中文名自动加载"""
+def reload_custom_icons():
+    """清空图标缓存并重新扫描 badge_icons/（放入新原图后免重启即时生效）"""
+    global _CUSTOM_ICON_INDEX
+    _CUSTOM_ICON_CACHE.clear()
+    _QICON_CACHE.clear()
+    _CUSTOM_ICON_INDEX = None
+    idx = _build_custom_icon_index()
+    return len(idx)
+
+
+def ensure_icon_dir_with_guide(engine):
+    """创建 badge_icons/（含 4 档子目录）及 53 枚徽章文件名对照说明"""
+    root = primary_badge_icon_dir()
+    os.makedirs(root, exist_ok=True)
+    for sub in ("bronze", "silver", "gold", "hall_of_fame"):
+        os.makedirs(os.path.join(root, sub), exist_ok=True)
+    guide_path = os.path.join(root, "图标命名对照.txt")
+    lines = [
+        "NBA 2K27 徽章原图外置热加载说明",
+        "==================================================",
+        "把你本地的 2K27 游戏原版 PNG/WEBP 图标放进本目录，点击软件右上角「刷新图标」即可立刻生效（免重打包、免重启）！",
+        "",
+        "支持 3 种命名/摆放方式（任选其一，英文 key / 英文名 / 中文名均可自动匹配）：",
+        "  方式 1（最推荐 · 按 4 档子目录放原图）：",
+        "    badge_icons\\bronze\\off_ball_pest.png",
+        "    badge_icons\\silver\\off_ball_pest.png",
+        "    badge_icons\\gold\\off_ball_pest.png",
+        "    badge_icons\\hall_of_fame\\off_ball_pest.png",
+        "  方式 2（平铺带等级后缀）：",
+        "    off_ball_pest_bronze.png / off_ball_pest_silver.png / off_ball_pest_gold.png / off_ball_pest_hof.png",
+        "    或中文：无球跑位杀手_名人堂.png / 隔扣达人_金.png",
+        "  方式 3（每枚只放 1 张通用图）：",
+        "    off_ball_pest.png 或 隔扣达人.png",
+        "",
+        "全部 53 枚 2K27 徽章对照表（key | 中文名 | 英文名）：",
+        "--------------------------------------------------",
+    ]
+    for b in engine.badges:
+        lines.append(f"  {b['key']:22s} | {b['cn']:8s} | {b['en']}")
+    try:
+        with open(guide_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+    except OSError:
+        pass
+    return root
+
+
+def get_custom_badge_pixmap(badge_key, tier_cn="", cn_name="", en_name=""):
+    """优先按 (徽章, 当前等级) 精确匹配游戏 4 档原图，再回退通用单图"""
     global _CUSTOM_ICON_INDEX
     if _CUSTOM_ICON_INDEX is None:
         _build_custom_icon_index()
     if not _CUSTOM_ICON_INDEX:
         return None
-    if badge_key in _CUSTOM_ICON_CACHE:
-        return _CUSTOM_ICON_CACHE[badge_key]
-    for cand in (badge_key, en_name, cn_name):
-        norm = _norm_icon_name(cand)
-        if norm and norm in _CUSTOM_ICON_INDEX:
-            pm = QtGui.QPixmap(_CUSTOM_ICON_INDEX[norm])
+    ck = (badge_key, tier_cn)
+    if ck in _CUSTOM_ICON_CACHE:
+        return _CUSTOM_ICON_CACHE[ck]
+    cands = [_norm_icon_name(x) for x in (badge_key, en_name, cn_name) if x]
+    # 1) 先找对应等级的 4 档原图
+    for norm in cands:
+        fp = _CUSTOM_ICON_INDEX.get((norm, tier_cn))
+        if fp:
+            pm = QtGui.QPixmap(fp)
             if not pm.isNull():
-                _CUSTOM_ICON_CACHE[badge_key] = pm
+                _CUSTOM_ICON_CACHE[ck] = pm
                 return pm
-    _CUSTOM_ICON_CACHE[badge_key] = None
+    # 2) 再找不分等级的单张图
+    for norm in cands:
+        fp = _CUSTOM_ICON_INDEX.get((norm, None))
+        if fp:
+            pm = QtGui.QPixmap(fp)
+            if not pm.isNull():
+                _CUSTOM_ICON_CACHE[ck] = pm
+                return pm
+    _CUSTOM_ICON_CACHE[ck] = None
     return None
+
+
+def render_badge_pixmap(badge_key, tier_cn, cn_name="", en_name="", w=26, h=30):
+    """生成指定尺寸徽章图标 QPixmap（优先游戏 4 档原图，回退内置金属五边形矢量盾徽）"""
+    pm_custom = get_custom_badge_pixmap(badge_key, tier_cn, cn_name, en_name)
+    if pm_custom is not None and not pm_custom.isNull():
+        return pm_custom.scaled(w, h, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)
+    st = TIER_STYLES.get(tier_cn, TIER_STYLES["铜"])
+    out = QtGui.QPixmap(w, h)
+    out.fill(QtCore.Qt.transparent)
+    p = QtGui.QPainter(out)
+    p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+    sx, sy, sw, sh = 1.0, 1.0, float(w - 2), float(h - 2)
+    shield = QtGui.QPolygonF([
+        QtCore.QPointF(sx + 2.5, sy),
+        QtCore.QPointF(sx + sw - 2.5, sy),
+        QtCore.QPointF(sx + sw, sy + 2.5),
+        QtCore.QPointF(sx + sw, sy + sh * 0.64),
+        QtCore.QPointF(sx + sw * 0.5, sy + sh),
+        QtCore.QPointF(sx, sy + sh * 0.64),
+        QtCore.QPointF(sx, sy + 2.5),
+    ])
+    sgrad = QtGui.QLinearGradient(sx, sy, sx, sy + sh)
+    sgrad.setColorAt(0.0, QtGui.QColor(st["shield_fill1"]))
+    sgrad.setColorAt(1.0, QtGui.QColor(st["shield_fill2"]))
+    rgrad = QtGui.QLinearGradient(sx, sy, sx, sy + sh)
+    rgrad.setColorAt(0.0, QtGui.QColor(st["shield_rim1"]))
+    rgrad.setColorAt(1.0, QtGui.QColor(st["shield_rim2"]))
+    p.setBrush(sgrad)
+    p.setPen(QtGui.QPen(QtGui.QBrush(rgrad), 1.5))
+    p.drawPolygon(shield)
+    icon_rect = QtCore.QRectF(sx + 4.0, sy + 4.5, sw - 8.0, sh - 11.0)
+    _draw_badge_glyph(p, badge_key, icon_rect, st["glyph"])
+    p.end()
+    return out
+
+
+def get_badge_qicon(badge_key, tier_cn, cn_name="", en_name="", size=22):
+    ck = (badge_key, tier_cn, size)
+    if ck not in _QICON_CACHE:
+        pm = render_badge_pixmap(badge_key, tier_cn, cn_name, en_name, w=size, h=int(size * 1.15))
+        _QICON_CACHE[ck] = QtGui.QIcon(pm)
+    return _QICON_CACHE[ck]
 
 
 # ---------------------------------------------------------------- 53 枚 2K27 徽章专属矢量盾徽绘制
@@ -593,42 +762,47 @@ class BadgePillCard(QtWidgets.QWidget):
         p.setPen(QtGui.QPen(QtGui.QColor(border_col), 1.2 if self._hovered else 1.0))
         p.drawRoundedRect(rect, 6.0, 6.0)
 
-        # ---- 左侧 2K 风格金属五边形盾徽 (26 x 30) ----
-        sx, sy, sw, sh = 9.0, 8.0, 26.0, 30.0
-        shield = QtGui.QPolygonF([
-            QtCore.QPointF(sx + 3.0, sy),
-            QtCore.QPointF(sx + sw - 3.0, sy),
-            QtCore.QPointF(sx + sw, sy + 3.0),
-            QtCore.QPointF(sx + sw, sy + sh * 0.64),
-            QtCore.QPointF(sx + sw * 0.5, sy + sh),
-            QtCore.QPointF(sx, sy + sh * 0.64),
-            QtCore.QPointF(sx, sy + 3.0),
-        ])
-        sgrad = QtGui.QLinearGradient(sx, sy, sx, sy + sh)
-        sgrad.setColorAt(0.0, QtGui.QColor(st["shield_fill1"]))
-        sgrad.setColorAt(1.0, QtGui.QColor(st["shield_fill2"]))
-        rgrad = QtGui.QLinearGradient(sx, sy, sx, sy + sh)
-        rgrad.setColorAt(0.0, QtGui.QColor(st["shield_rim1"]))
-        rgrad.setColorAt(1.0, QtGui.QColor(st["shield_rim2"]))
-        p.setBrush(sgrad)
-        p.setPen(QtGui.QPen(QtGui.QBrush(rgrad), 1.6))
-        p.drawPolygon(shield)
-
-        # 盾徽内图标：优先加载用户外置 badge_icons/ 自定义图，否则画内置 53 枚高清矢量图
+        # ---- 左侧徽章图标（优先直接渲染完整的游戏 4 档透明盾徽原图，不套双重外框）----
+        sx, sy, sw, sh = 8.0, 7.0, 28.0, 32.0
         pm = get_custom_badge_pixmap(
             self.badge.get("key", ""),
+            tier,
             self.badge.get("cn", ""),
             self.badge.get("en", ""),
         )
-        icon_rect = QtCore.QRectF(sx + 4.5, sy + 5.0, sw - 9.0, sh - 12.0)
         if pm is not None and not pm.isNull():
-            p.save()
-            clip_path = QtGui.QPainterPath()
-            clip_path.addPolygon(shield)
-            p.setClipPath(clip_path)
-            p.drawPixmap(icon_rect.toRect(), pm)
-            p.restore()
+            scaled = pm.scaled(
+                int(sw * self.devicePixelRatioF()),
+                int(sh * self.devicePixelRatioF()),
+                QtCore.Qt.KeepAspectRatio,
+                QtCore.Qt.SmoothTransformation,
+            )
+            scaled.setDevicePixelRatio(self.devicePixelRatioF())
+            dw = scaled.width() / self.devicePixelRatioF()
+            dh = scaled.height() / self.devicePixelRatioF()
+            p.drawPixmap(QtCore.QPointF(sx + (sw - dw) * 0.5, sy + (sh - dh) * 0.5), scaled)
         else:
+            # 回退内置 53 枚 2K 风格金属五边形矢量盾徽 (26 x 30)
+            bx, by, bw, bh = 9.0, 8.0, 26.0, 30.0
+            shield = QtGui.QPolygonF([
+                QtCore.QPointF(bx + 3.0, by),
+                QtCore.QPointF(bx + bw - 3.0, by),
+                QtCore.QPointF(bx + bw, by + 3.0),
+                QtCore.QPointF(bx + bw, by + bh * 0.64),
+                QtCore.QPointF(bx + bw * 0.5, by + bh),
+                QtCore.QPointF(bx, by + bh * 0.64),
+                QtCore.QPointF(bx, by + 3.0),
+            ])
+            sgrad = QtGui.QLinearGradient(bx, by, bx, by + bh)
+            sgrad.setColorAt(0.0, QtGui.QColor(st["shield_fill1"]))
+            sgrad.setColorAt(1.0, QtGui.QColor(st["shield_fill2"]))
+            rgrad = QtGui.QLinearGradient(bx, by, bx, by + bh)
+            rgrad.setColorAt(0.0, QtGui.QColor(st["shield_rim1"]))
+            rgrad.setColorAt(1.0, QtGui.QColor(st["shield_rim2"]))
+            p.setBrush(sgrad)
+            p.setPen(QtGui.QPen(QtGui.QBrush(rgrad), 1.6))
+            p.drawPolygon(shield)
+            icon_rect = QtCore.QRectF(bx + 4.5, by + 5.0, bw - 9.0, bh - 12.0)
             _draw_badge_glyph(p, self.badge.get("key", ""), icon_rect, st["glyph"])
 
         # ---- 右侧等级文字（铜 / 银 / 金 / 名人堂）----
@@ -693,9 +867,28 @@ class BadgeWallWidget(QtWidgets.QFrame):
         hdr_row.addWidget(self.btn_toggle)
         hdr_row.addStretch()
 
-        self.lbl_hint = QtWidgets.QLabel("悬停任意徽章查看四档属性门槛与代币售价（传奇级需局内 Synergy 解锁）")
+        self.lbl_hint = QtWidgets.QLabel("悬停看四档门槛（传奇级需局内 Synergy 解锁）")
         self.lbl_hint.setStyleSheet("color: #64748b; font-size: 11px; border: none;")
         hdr_row.addWidget(self.lbl_hint)
+
+        btn_css = (
+            "QPushButton { background-color: #161d2c; border: 1px solid #2b364d; border-radius: 5px; "
+            "color: #94a3b8; font-size: 11px; padding: 2px 8px; }"
+            "QPushButton:hover { border-color: #60a5fa; color: #f8fafc; }"
+        )
+        self.btn_open_icons = QtWidgets.QPushButton("图标目录")
+        self.btn_open_icons.setToolTip("打开 badge_icons/ 文件夹并生成 53 枚徽章命名对照表，放入游戏原版 PNG 后点刷新即刻替换")
+        self.btn_open_icons.setCursor(QtCore.Qt.PointingHandCursor)
+        self.btn_open_icons.setStyleSheet(btn_css)
+        self.btn_open_icons.clicked.connect(self._open_icons_dir)
+        hdr_row.addWidget(self.btn_open_icons)
+
+        self.btn_reload_icons = QtWidgets.QPushButton("刷新图标")
+        self.btn_reload_icons.setToolTip("免重启热加载 badge_icons/ 中的游戏原图")
+        self.btn_reload_icons.setCursor(QtCore.Qt.PointingHandCursor)
+        self.btn_reload_icons.setStyleSheet(btn_css)
+        self.btn_reload_icons.clicked.connect(self._reload_icons)
+        hdr_row.addWidget(self.btn_reload_icons)
         root.addLayout(hdr_row)
 
         self.body = QtWidgets.QWidget()
@@ -704,6 +897,19 @@ class BadgeWallWidget(QtWidgets.QFrame):
         self.body_lay.setContentsMargins(0, 2, 0, 0)
         self.body_lay.setSpacing(0)
         root.addWidget(self.body)
+
+    def _open_icons_dir(self):
+        folder = ensure_icon_dir_with_guide(self.eng)
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(folder))
+
+    def _reload_icons(self):
+        cnt = reload_custom_icons()
+        for card in self.findChildren(BadgePillCard):
+            card.update()
+        self.lbl_hint.setText(
+            f"已热加载 {cnt} 张本地游戏原图（未放图的徽章自动使用内置盾徽）"
+            if cnt > 0 else "badge_icons/ 中暂无自定义图片，当前使用内置 53 枚金属盾徽"
+        )
 
     def _toggle_expand(self):
         self._expanded = not self._expanded

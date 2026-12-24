@@ -20,7 +20,7 @@ from build_planner import (
     MAX_REG_BREAKERS, MAX_SPEC_BREAKERS,
     inches_to_dual, lb_to_dual, normalize_targets, solve_multi_plans,
 )
-from badge_wall_ui import BadgeWallWidget
+from badge_wall_ui import BadgeWallWidget, get_badge_qicon
 
 QUICK_PRESETS = {
     "6'7\" 持球3D (201cm)": {
@@ -2510,9 +2510,12 @@ class BadgeTablePage(QtWidgets.QWidget):
                 b["tier"],
                 "-" if b["token_cost"] <= 0 else f"{b['token_cost']} 代币",
             ]
+            tier_col_map = {3: "铜", 4: "银", 5: "金", 6: "名人堂"}
             for c, v in enumerate(vals):
                 it = QtWidgets.QTableWidgetItem(v)
                 it.setTextAlignment(QtCore.Qt.AlignCenter if c > 0 else QtCore.Qt.AlignVCenter | QtCore.Qt.AlignLeft)
+                if c in tier_col_map and v and v != "-":
+                    it.setIcon(get_badge_qicon(b["key"], tier_col_map[c], b["cn"], b["en"], size=20))
                 if c == 7:
                     it.setForeground(QtGui.QColor(TIER_COLORS.get(v, "#e2e8f0")))
                 self.tbl.setItem(r, c, it)

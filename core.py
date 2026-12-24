@@ -21,7 +21,7 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 os.environ["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"] = "1"
 
 APP_NAME = "投篮节奏提示器 · 2K工具箱"
-VERSION = "6.2"
+VERSION = "6.3"
 
 
 def app_dir():

@@ -847,6 +847,8 @@ class BadgeWallWidget(QtWidgets.QFrame):
         self.setObjectName("BadgeWall")
         self.setStyleSheet(
             "QFrame#BadgeWall { background-color: #101521; border: 1px solid #222b3e; border-radius: 8px; }"
+            "QWidget#BadgeWallBody, QWidget#BadgeWallRow, QWidget#BadgeWallLeft, QWidget#BadgeWallFlow "
+            "{ background-color: transparent; border: none; }"
         )
 
         root = QtWidgets.QVBoxLayout(self)
@@ -892,7 +894,7 @@ class BadgeWallWidget(QtWidgets.QFrame):
         root.addLayout(hdr_row)
 
         self.body = QtWidgets.QWidget()
-        self.body.setStyleSheet("background: transparent; border: none;")
+        self.body.setObjectName("BadgeWallBody")
         self.body_lay = QtWidgets.QVBoxLayout(self.body)
         self.body_lay.setContentsMargins(0, 2, 0, 0)
         self.body_lay.setSpacing(0)
@@ -966,13 +968,14 @@ class BadgeWallWidget(QtWidgets.QFrame):
             self.body_lay.addWidget(sep)
 
             row_w = QtWidgets.QWidget()
-            row_w.setStyleSheet("background: transparent; border: none;")
+            row_w.setObjectName("BadgeWallRow")
             rl = QtWidgets.QHBoxLayout(row_w)
             rl.setContentsMargins(0, 10, 0, 10)
             rl.setSpacing(10)
 
             # 左侧分类标签（学科色 + 枚数）
             left = QtWidgets.QWidget()
+            left.setObjectName("BadgeWallLeft")
             left.setFixedWidth(56)
             ll = QtWidgets.QVBoxLayout(left)
             ll.setContentsMargins(0, 3, 0, 0)
@@ -990,6 +993,7 @@ class BadgeWallWidget(QtWidgets.QFrame):
 
             # 右侧自适应流式徽章卡片墙
             flow_host = QtWidgets.QWidget()
+            flow_host.setObjectName("BadgeWallFlow")
             flow_host.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
             flow = _FlowLayout(flow_host, margin=0, h_spacing=7, v_spacing=7)
             for b in items:

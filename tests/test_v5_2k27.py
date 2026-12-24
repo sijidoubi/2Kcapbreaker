@@ -229,6 +229,13 @@ try:
     check(w.page_anims.tbl.rowCount() >= 1, f"动作包页搜索 Curry 命中 {w.page_anims.tbl.rowCount()} 条")
     w.page_build_planner._select_plan(1)
     check(w.page_build_planner.tbl_detail.rowCount() == 21, "切换方案卡片刷新 21 项明细表正常")
+    check("QToolTip" in gui_app.DARK_QSS, "全局 QToolTip 深色气泡样式已配置（防悬停黑框）")
+    # 触发破冒面板绘制并验证未投破冒项右侧显示满 5 破可达值
+    w.page_build_planner.tbl_detail.resize(1100, 420)
+    w.page_build_planner.tbl_detail.grab()
+    fin_tips = [tip for _, tip, _, k in w.page_build_planner.tbl_detail._hit_cells if k == 5]
+    check(len(fin_tips) == 21 and any("若砸满 5 个破冒可达" in t for t in fin_tips),
+          "破冒面板未分配破冒项右侧已改为显示满 5 破可达值与悬停提示")
     from badge_wall_ui import BadgePillCard, _split_stem_tier  # noqa: E402
     check(_split_stem_tier("off_ball_pest_hof") == ("offballpest", "名人堂")
           and _split_stem_tier("无球跑位杀手_金") == ("无球跑位杀手", "金")

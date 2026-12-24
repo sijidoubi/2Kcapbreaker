@@ -31,6 +31,14 @@ QMainWindow, QWidget {
     font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
     font-size: 13px;
 }
+QToolTip {
+    background-color: #161e2e;
+    color: #f1f5f9;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+}
 #HeaderBar {
     background-color: #181c26;
     border-bottom: 1px solid #262c3a;

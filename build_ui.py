@@ -631,7 +631,7 @@ class CapBreakerBoardWidget(QtWidgets.QWidget):
         p.drawText(
             QtCore.QRectF(pad_x, y_top, self.width() - pad_x * 2, 16),
             QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter,
-            "按初始值建号 · 亮色斜格 = 已投入破冒 · 暗色斜格 = 继续投入收益 · 悬停任意斜格可查看逐次跳变",
+            "按初始值建号 · 亮色斜格 = 已投入破冒（右侧为最终值） · 暗色斜格 = 未投入预览（右侧为满 5 破可达值） · 悬停查看逐次跳变",
         )
 
         # 左栏：终结(0..4) / 投篮(5..7) / 组织(8..10)；右栏：防守(11..14) / 篮板(15..16) / 体格(17..20)
@@ -680,7 +680,7 @@ class CapBreakerBoardWidget(QtWidgets.QWidget):
             p.drawText(QtCore.QRectF(x0 + 6, hdr_y, 50, 18), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter, "属性")
             p.drawText(QtCore.QRectF(x0 + base_w - 34, hdr_y, 34, 18), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, "初始")
             p.drawText(QtCore.QRectF(x_cb0, hdr_y, 5 * cb_w + 4 * cb_gap, 18), QtCore.Qt.AlignCenter, "破冒增益")
-            p.drawText(QtCore.QRectF(x_fin, hdr_y, fin_w + skew, 18), QtCore.Qt.AlignCenter, "最终")
+            p.drawText(QtCore.QRectF(x_fin - 4, hdr_y, fin_w + skew + 8, 18), QtCore.Qt.AlignCenter, "最终/满破")
             p.drawText(QtCore.QRectF(x_cap, hdr_y, cap_w, 18), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, "上限")
             p.drawText(QtCore.QRectF(x_tgt, hdr_y, tgt_w, 18), QtCore.Qt.AlignRight | QtCore.Qt.AlignVCenter, "目标")
 
@@ -806,18 +806,33 @@ class CapBreakerBoardWidget(QtWidgets.QWidget):
                         p.setPen(QtGui.QColor("#f8fafc") if is_hover else QtGui.QColor("#cbd5e1"))
                         p.drawText(QtCore.QRectF(cx + skew * 0.45, y, cb_w, row_h), QtCore.Qt.AlignCenter, cell_txt)
 
-                # 3) 最终值斜切框
+                # 3) 右侧斜切框：已投入破冒显示最终值(fin_v)，未投入破冒显示砸满 5 破可达值(max5_v = running_v)
+                max5_v = running_v
+                disp_v = fin_v if total_b > 0 else max5_v
                 fin_poly = self._slant_poly(x_fin, y, fin_w, row_h, skew)
+                is_fin_hover = (self._hover_key == (r_idx, 5))
+                if total_b > 0:
+                    fin_tip = (
+                        f"{it['name']} · 已投入 {total_b} 个破冒最终值：{base_v} → {fin_v}"
+                        + (f"（若继续砸满 5 破可达 {max5_v}）" if max5_v > fin_v else "（已达满破/上限）")
+                    )
+                else:
+                    fin_tip = (
+                        f"{it['name']} · 未投入破冒（初始 {base_v}），若砸满 5 个破冒可达 {max5_v}"
+                        + (f"（+{max5_v - base_v}，体型硬上限 {cap_v}）" if max5_v > base_v else f"（已达上限 {cap_v}）")
+                    )
+                self._hit_cells.append((fin_poly, fin_tip, r_idx, 5))
+
                 f_bg = QtGui.QColor(accent)
-                f_bg.setAlpha(65 if total_b > 0 else 20)
+                f_bg.setAlpha(72 if total_b > 0 else (34 if is_fin_hover else 20))
                 f_bd = QtGui.QColor(accent)
-                f_bd.setAlpha(235 if total_b > 0 else 130)
+                f_bd.setAlpha(245 if (total_b > 0 or is_fin_hover) else 135)
                 p.setBrush(f_bg)
-                p.setPen(QtGui.QPen(f_bd, 1.4 if total_b > 0 else 1.0))
+                p.setPen(QtGui.QPen(f_bd, 1.4 if (total_b > 0 or is_fin_hover) else 1.0))
                 p.drawPolygon(fin_poly)
                 p.setFont(f_num)
-                p.setPen(QtGui.QColor("#ffffff"))
-                p.drawText(QtCore.QRectF(x_fin + skew * 0.45, y, fin_w, row_h), QtCore.Qt.AlignCenter, str(fin_v))
+                p.setPen(QtGui.QColor("#ffffff") if total_b > 0 else QtGui.QColor("#cbd5e1"))
+                p.drawText(QtCore.QRectF(x_fin + skew * 0.45, y, fin_w, row_h), QtCore.Qt.AlignCenter, str(disp_v))
 
                 # 4) 上限值
                 p.setFont(f_small)

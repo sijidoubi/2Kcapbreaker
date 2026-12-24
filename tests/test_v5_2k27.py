@@ -229,6 +229,15 @@ try:
     check(w.page_anims.tbl.rowCount() >= 1, f"动作包页搜索 Curry 命中 {w.page_anims.tbl.rowCount()} 条")
     w.page_build_planner._select_plan(1)
     check(w.page_build_planner.tbl_detail.rowCount() == 21, "切换方案卡片刷新 21 项明细表正常")
+    from badge_wall_ui import BadgePillCard  # noqa: E402
+    bw = w.page_build_planner.badge_wall
+    bw_cards = bw.findChildren(BadgePillCard)
+    check(len(bw_cards) == w.page_build_planner.plans[1]["unlocked_badges_count"] and len(bw_cards) > 0,
+          f"金属质感徽章墙渲染 {len(bw_cards)} 张徽章卡片（含 53 枚定制盾徽图标）正常")
+    bw._toggle_expand()
+    check(bw.body.isHidden(), "徽章墙点击标题可折叠隐藏")
+    bw._toggle_expand()
+    check(not bw.body.isHidden(), "徽章墙点击标题可重新展开")
     check(w.page_build_planner.sp_reg_b.maximum() == 26, f"界面常规破冒器上限为 {w.page_build_planner.sp_reg_b.maximum()}（26+2=28）")
     from build_ui import AttributeBadgesDialog  # noqa: E402
     dlg = AttributeBadgesDialog(w, eng, "three_point", 74, 89, 99, [75] * 21)

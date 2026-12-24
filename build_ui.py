@@ -20,6 +20,7 @@ from build_planner import (
     MAX_REG_BREAKERS, MAX_SPEC_BREAKERS,
     inches_to_dual, lb_to_dual, normalize_targets, solve_multi_plans,
 )
+from badge_wall_ui import BadgeWallWidget
 
 QUICK_PRESETS = {
     "6'7\" 持球3D (201cm)": {
@@ -1729,13 +1730,8 @@ class BuildPlannerPage(QtWidgets.QWidget):
         self.tbl_detail = CapBreakerBoardWidget()
         l3.addWidget(self.tbl_detail)
 
-        self.lbl_badges_list = QtWidgets.QLabel("")
-        self.lbl_badges_list.setWordWrap(True)
-        self.lbl_badges_list.setStyleSheet(
-            "background-color: #121620; border: 1px solid #262f42; border-radius: 8px; "
-            "padding: 10px 12px; color: #cbd5e1; font-size: 12px;"
-        )
-        l3.addWidget(self.lbl_badges_list)
+        self.badge_wall = BadgeWallWidget(self.eng)
+        l3.addWidget(self.badge_wall)
         lay.addWidget(c3)
 
         scroll.setWidget(host)
@@ -2404,15 +2400,7 @@ class BuildPlannerPage(QtWidgets.QWidget):
         rows = p["rows"]
         self.tbl_detail.set_rows(rows)
 
-        by_cat = {c: [] for c in CATEGORIES}
-        for b in p["badges"]:
-            if b["tier"] != "未解锁" and b["category"] in by_cat:
-                by_cat[b["category"]].append(f"{b['cn']}[{b['tier']}]")
-        lines = [f"可达徽章明细（共 {p['unlocked_badges_count']} / 53 枚，传奇级需局内 Synergy 解锁）："]
-        for c in CATEGORIES:
-            if by_cat[c]:
-                lines.append(f"  · {c}({len(by_cat[c])})：{'、'.join(by_cat[c])}")
-        self.lbl_badges_list.setText("\n".join(lines))
+        self.badge_wall.set_badges(p["badges"])
         self.buildChanged.emit()
 
     def _save_current_build(self):
